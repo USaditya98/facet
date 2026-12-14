@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '2.3'; // set by tools/release.js, together with version.json
+const VERSION = '2.4'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -27,7 +27,7 @@ function paint(k) {
   document.querySelector('meta[name=theme-color]').content = t.bg;
 }
 paint('day');
-const FILL = { tri: '#F0503C', circ: '#FFB31A', sq: '#14A06F', dia: '#2F7BEF', hex: '#8B4BE0' };
+const FILL = { tri: '#F0503C', circ: '#FFB31A', sq: '#14A06F', dia: '#2F7BEF', hex: '#8B4BE0', pent: '#D6488C' };
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const COLS = Core.COLS;
@@ -151,6 +151,7 @@ function path(c, t, x, y, r) {
   else if (t === 'circ') { c.beginPath(); c.arc(x, y, r * 0.9, 0, TAU); }
   else if (t === 'sq') poly(c, x, y, r * 1.02, 4, Math.PI / 4);
   else if (t === 'dia') poly(c, x, y, r * 0.98, 4, 0);
+  else if (t === 'pent') poly(c, x, y + r * 0.05, r * 0.98, 5, -Math.PI / 2);
   else poly(c, x, y, r * 0.92, 6, 0);
 }
 function piece(c, p, x, y, r, number = true) {
@@ -189,6 +190,9 @@ const SIGNS = {
   sqc(c) { c.moveTo(-0.7, 0); c.lineTo(0.7, 0); for (const q of [-1, 1]) { c.moveTo(q * 0.4, -0.3); c.lineTo(q * 0.7, 0); c.lineTo(q * 0.4, 0.3); } },
   diac(c) { c.moveTo(0.2, -0.7); c.lineTo(-0.35, 0.1); c.lineTo(0.3, 0); c.lineTo(-0.2, 0.7); },
   hexc(c) { c.moveTo(0, -0.7); c.lineTo(0, 0.7); for (const q of [-1, 1]) { c.moveTo(-0.3, q * 0.4); c.lineTo(0, q * 0.7); c.lineTo(0.3, q * 0.4); } },
+  penta(c) { c.arc(0, 0.05, 0.5, 0, TAU); c.moveTo(0.35, -0.35); c.lineTo(0.65, -0.65); },
+  pentb(c) { for (const [x, y] of [[-0.45, 0.35], [0.45, 0.35], [0, -0.4]]) { c.moveTo(x + 0.2, y); c.arc(x, y, 0.2, 0, TAU); } },
+  pentc(c) { c.arc(0, 0.3, 0.32, 0, TAU); c.moveTo(0, -0.15); c.lineTo(0, -0.7); c.moveTo(-0.3, -0.42); c.lineTo(0, -0.7); c.lineTo(0.3, -0.42); },
   ready(c) { c.moveTo(-0.45, 0.35); c.lineTo(0, -0.1); c.lineTo(0.45, 0.35); c.moveTo(-0.45, -0.1); c.lineTo(0, -0.55); c.lineTo(0.45, -0.1); },
 };
 function badge(c, k, x, y, r, fill = INK) {
@@ -398,6 +402,13 @@ function drawBattle() {
     cx.fillStyle = '#fff'; cx.fillRect(b.x - 1.5 * b.t, bt, 3 * b.t, b.y - bt);
   }
   cx.globalAlpha = 1;
+  for (const q of battle.mines) {
+    const from = cellAt(q.i), k = clamp(q.age / 0.35, 0, 1), x = from.x + (laneX(q.col) - from.x) * k, y = from.y + (foeY(q.p) - from.y) * k - Math.sin(k * Math.PI) * 34, r = q.f === 'a' ? 9 : q.f === 'b' ? 5 : 7;
+    const blink = k === 1 && Math.sin(real * 6 + q.p * 40) > 0.4;
+    cx.save(); cx.translate(x, y); cx.rotate(q.f === 'c' && !calm ? -real * 5 : (1 - k) * 6);
+    cx.fillStyle = cx.strokeStyle = FILL.pent; cx.lineJoin = 'round'; cx.lineWidth = 2.5; poly(cx, 0, 0, r, 5, -Math.PI / 2); cx.stroke(); cx.fill();
+    cx.fillStyle = blink ? '#fff' : DARK; cx.beginPath(); cx.arc(0, 0, r * 0.36, 0, TAU); cx.fill(); cx.restore();
+  }
   for (const c of corpses) {
     const q = 1 - c.t; cx.globalAlpha = c.t;
     cx.save(); cx.translate(c.x, c.y); cx.scale(1 + q * 0.7, Math.max(0.05, 1 - q * 0.8)); enemy(cx, c.k, 0, 0, c.r, true); cx.restore();
@@ -544,6 +555,12 @@ function events() {
     else if (v.k === 'bless') { rings.push({ x, y, r: L.pw * 1.1, t: 1, c: SOFT, w: 6 }); for (const q of v.who) q.guard = 1; tone(560, 0.14, 'sine', 0.04, 760); }
     else if (v.k === 'pop') { v.e.guard = 1; shards(x, y, 5, 0.7, [SOFT, INK]); tone(980, 0.07, 'triangle', 0.04, 500); }
     else if (v.k === 'shell') { v.e.sq = 1; wall.hit = 1; shake = Math.max(shake, 5); spawnFx('bomb', 0.24, { x, y: y + 12, u: x, v: L.wall, c: FILL.tri }); labels.push({ x, y: L.wall - 18, s: `-${v.e.leak}`, t: 1, c: '#E0482F', z: 20 }); tone(150, 0.2, 'square', 0.06, 70); }
+    else if (v.k === 'lay') { vis[v.i].vy += 70; kicked(v.i, 3); }
+    else if (v.k === 'boom') {
+      const u = laneX(v.col), w = foeY(v.p), big = v.f === 'a';
+      const bang = n => { rings.push({ x: u, y: w, r: big ? L.pw * 1.7 : L.pw * 0.85, t: 1, c: FILL.pent, w: big ? 12 : 8 }); shards(u, w, (big ? 14 : 7) / n, big ? 1.4 : 1, [FILL.pent, INK]); burst(u, w, FILL.circ, 5); if (real - lastShot > 0.05) { lastShot = real; tone(big ? 95 : 140, big ? 0.3 : 0.18, 'sine', 0.1, 45); } };
+      bang(1); if (v.twice) later(0.14, () => bang(2)); if (big) shake = Math.max(shake, 4);
+    }
     else if (v.k === 'shatter') { shards(x, y, 12, 1.2, [FILL.dia, '#BFD8FF', '#fff']); rings.push({ x, y, r: 48, t: 1, c: FILL.dia, w: 7 }); }
     else if (v.k === 'zero') { const cols = new Set(v.who.map(q => q.col)); for (const q of cols) spawnFx('ice', 1, { x: laneX(q) }); tone(1500, 0.4, 'sine', 0.05, 500); }
     else if (v.k === 'thunder') { glare = calm ? 0 : 0.5; shake = Math.max(shake, 8); for (const q of v.who) spawnFx('bolt', 0.42, { pts: crooked(foeX(q) + 30, L.top, foeX(q), foeY(q.p), 20), c: FILL.hex, w: 4.5 }); tone(95, 0.6, 'sawtooth', 0.12, 40); buzz(30); }
@@ -599,7 +616,7 @@ function motion(dt) {
     spring(held, 'z', 'vz', 1.22, 420, 22, Math.min(dt, 0.02));
   }
   const src = held ? held.src : picked, p = src && pieceOf(src), aim = held && cellFrom(held.x, held.y) >= 0 ? cellFrom(held.x, held.y) : src && src.cell !== undefined ? src.cell : -1;
-  const reach = !p ? -1 : p.t === 'circ' ? (Core.form(p) === 'a' ? 2 : 1) : p.t === 'dia' ? ({ b: 1, c: COLS }[Core.form(p)] || 0) : p.t === 'tri' ? (Core.form(p) === 'c' ? 1 : 0) : -1;
+  const reach = !p ? -1 : p.t === 'circ' ? (Core.form(p) === 'a' ? 2 : 1) : p.t === 'dia' ? ({ b: 1, c: COLS }[Core.form(p)] || 0) : p.t === 'tri' ? (Core.form(p) === 'c' ? 1 : 0) : p.t === 'pent' ? (Core.form(p) === 'a' ? 1 : 0) : -1;
   for (let c = 0; c < COLS; c++) {
     const on = !battle && aim >= 0 && Math.abs(c - aim % COLS) <= reach;
     if (on) glow[c].c = FILL[p.t]; glow[c].a = ease(glow[c].a, on ? 0.24 : 0, 14, dt);
@@ -709,7 +726,7 @@ function tryDrop(src, cell, from) {
 function describe(p, cell) {
   const T = Core.TYPES[p.t], F = p.f && Core.powersOf(p)[0], more = Core.powersOf(p).slice(1).map(q => q.name).join(', ');
   let n = '';
-  if (T.dmg) n = cell !== undefined ? `${fmt(Core.damage(s, cell))} damage, ${+Core.rateOf(s, p, cell).toFixed(1)} hits a second.` : '';
+  if (T.dmg) n = cell !== undefined ? `${fmt(Core.damage(s, cell))} damage, ${+Core.rateOf(s, p, cell).toFixed(1)} ${p.t === 'pent' ? 'mines' : 'hits'} a second.` : '';
   if (p.t === 'dia') n += ` Slows by ${Math.round(Core.slowOf(p) * 100)}%.`;
   if (p.t === 'sq') n = `Energy earned +${Math.round(Core.earnOf(p) * 100)}%.`;
   if (p.t === 'hex') n = `Shapes beside it deal +${Math.round(Core.ampOf(p) * 100)}% damage.`;

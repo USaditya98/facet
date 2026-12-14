@@ -1,7 +1,7 @@
 'use strict';
 /* Game rules only: no drawing, no DOM. Shared by the app and tools/simulate.js. */
 const Core = (() => {
-  const VERSION = '2.3'; // set by tools/release.js; must match ui.js
+  const VERSION = '2.4'; // set by tools/release.js; must match ui.js
   const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 40, EVOLVE = 10, STAGES = 4;
 
   const TYPES = {
@@ -10,6 +10,7 @@ const Core = (() => {
     sq: { name: 'Square', sector: 2, text: 'Does not fight. Raises the energy you earn from enemies.' },
     dia: { name: 'Diamond', sector: 3, dmg: 6, rate: 1, text: 'A beam that hits and slows everything in its column.' },
     hex: { name: 'Hexagon', sector: 4, text: 'Does not fight. Strengthens the shapes directly beside it.' },
+    pent: { name: 'Pentagon', sector: 5, dmg: 40, rate: 0.5, text: 'Lays mines near the wall in its column. They go off when an enemy steps on them.' },
   };
   // Shapes evolve at levels 10, 20, 30 and 40, choosing one of two powers each time.
   // A shape remembers its choices as a string: 'ab' means the first power at 10, the second at 20.
@@ -47,7 +48,13 @@ const Core = (() => {
       [{ icon: 'level', name: 'Strong link', text: 'Its boost is 30% stronger.', mod: { amp: 1.3 } }, { icon: 'bounty', name: 'Quicken', text: 'Shapes it strengthens also attack 12% faster.', mod: { quick: 0.12 } }, { icon: 'kin', name: 'Kinship', text: 'Its boost grows 12% for each other hexagon on the board.', mod: { kin: 0.12 } }],
       [{ icon: 'level', name: 'Stronger link', text: 'Its boost is 30% stronger.', mod: { amp: 1.3 } }, { icon: 'clean', name: 'Guardian', text: 'Shapes it strengthens can never be switched off.', mod: { guard: 1 } }, { icon: 'crit', name: 'Spark', text: 'Shapes it strengthens have a 10% chance of triple damage.', mod: { spark: 0.1 } }],
       [{ icon: 'level', name: 'Perfect link', text: 'Its boost is 40% stronger.', mod: { amp: 1.4 } }, { icon: 'bounty', name: 'Overdrive', text: 'Shapes it strengthens also attack 20% faster.', mod: { quick: 0.2 } }, { icon: 'wide', name: 'Grand link', text: 'Every other shape on the board gets a third of its boost.', mod: { grand: 0.33 } }],
+    ],    pent: [
+      [{ name: 'Big Bertha', text: 'Mines hit two and a half times as hard and reach the next columns, but it lays them half as fast.' }, { name: 'Minefield', text: 'Lays lighter mines twice as fast, and keeps six ready instead of three.' }, { name: 'Roller', text: 'Its mines roll up the column towards the enemy.' }],
+      [POWER, HASTE, { icon: 'chill', name: 'Frost mine', text: 'Mines also slow enemies by half for a second.', mod: { drag: 0.5 } }],
+      [{ icon: 'wide', name: 'Big blast', text: 'Mines reach much further up and down the column.', mod: { wide: 0.1 } }, { icon: 'crit', name: 'Keen eye', text: '15% of mines deal triple damage.', mod: { crit: 0.15 } }, { icon: 'cluster', name: 'Shrapnel', text: 'Each mine throws two small bombs at other enemies, at 35% strength.', mod: { cluster: 0.35 } }],
+      [BOSS, END, { icon: 'merges', name: 'Double charge', text: 'Every mine goes off a second time at half strength.', mod: { after: 0.5 } }],
     ],
+
   };
   const form = p => p.f ? p.f[0] : ''; // the first choice decides what kind of shape it became
   const stage = p => p.f ? p.f.length : 0;
@@ -111,7 +118,7 @@ const Core = (() => {
     hunter: { name: 'Boss hunter', text: 'Bosses take 75% more damage.' },
     freeroll: { name: 'Fresh stock', text: 'Your first reroll before each wave is free.' },
     chill: { name: 'Deep chill', sector: 3, text: 'Slowed enemies take 25% more damage from everything.' },
-    spectrum: { name: 'Full spectrum', sector: 4, text: 'With all five kinds of shape on your board, all damage is up 25%.' },
+    spectrum: { name: 'Full spectrum', sector: 4, text: 'With five different kinds of shape on your board, all damage is up 25%.' },
     thunder: { name: 'Thunderclap', text: 'Every twelfth enemy you destroy calls lightning down on all the others.' },
     ward: { name: 'Second wind', text: 'The first enemy to reach your wall in each fight is thrown back, even a boss.' },
     meteor: { name: 'Meteor', text: 'Six seconds into each fight, a meteor hits the busiest column.' },
@@ -168,7 +175,7 @@ const Core = (() => {
 
   /* ---------- numbers ---------- */
   const sectorOf = w => Math.floor(w / WAVES) + 1;
-  const TUNE = [1, 1, 1, 1, 1, 0.99, 0.94, 1, 1.3, 1.3, 1.3, 1.3, 1.04, 1.3, 1.3, 0.83, 1.3, 1.11, 0.84, 1.3, 0.94, 1.26, 0.98, 0.92, 0.95, 1.3, 1.3, 0.79, 1.3, 0.55, 1.3, 1.3, 1.3, 0.61, 1.3, 1.3, 1.3, 1.3, 1.27, 1.25, 1.3, 1.3, 1.3, 1.26, 1.3, 1.3, 1.3, 1.29, 1.3, 1.3, 1.3, 1.3, 1.21, 1.3, 1.3, 1.14, 1.3, 1.3, 1.3, 1.3, 1.11, 1.3, 0.96, 0.87, 1.29, 1.04, 1, 1.22, 0.83, 1.3, 1.3, 0.82, 1.3, 0.75, 1.3, 1.3, 1.3, 1.26, 1.3, 0.79];
+  const TUNE = [1, 1, 1, 1, 1, 1, 0.94, 0.98, 1.3, 1.3, 1.3, 1.3, 1.19, 1.3, 1.3, 0.77, 1.3, 1.24, 0.82, 1.3, 0.85, 1.3, 0.95, 0.86, 0.89, 1.3, 1.3, 0.75, 1.3, 0.55, 1.3, 1.3, 1.3, 0.58, 1.3, 1.3, 1.3, 1.3, 1.29, 1.18, 1.3, 1.3, 1.3, 1.2, 1.3, 1.3, 1.3, 1.3, 1.3, 1.3, 1.3, 1.3, 1.27, 1.3, 1.3, 1.09, 1.3, 1.3, 1.3, 1.3, 1.2, 1.3, 0.96, 0.86, 1.3, 0.84, 0.86, 1.09, 0.69, 1.3, 1.3, 0.82, 1.3, 0.77, 1.3, 1.3, 1.3, 1.05, 1.3, 0.76];
   const tune = w => TUNE[w] || 1.15; // past the measured waves, carry on at the average
   const hpBase = w => tune(w) * 30 * 1.25 ** w;
   const waveReward = w => 24 * 1.13 ** w * (w < 6 ? 1.5 : 1);
@@ -225,7 +232,7 @@ const Core = (() => {
   const rerollCost = s => has(s, 'freeroll') && !s.rolled ? 0 : Math.ceil(cost(offerLevel(s)) * 0.3);
   function offer(s, rand = Math.random) {
     const bag = [];
-    for (const t of unlocked(s)) for (let i = 0; i < ({ tri: 4, circ: 3, dia: 3, sq: 2, hex: 2 })[t]; i++) bag.push(t);
+    for (const t of unlocked(s)) for (let i = 0; i < ({ tri: 4, circ: 3, dia: 3, sq: 2, hex: 2, pent: 3 })[t]; i++) bag.push(t);
     return { t: bag[Math.floor(rand() * bag.length)], l: offerLevel(s) };
   }
   function fillOffers(s, rand) { while (!s.ch && s.offers.length < 3 + s.up.cards) s.offers.push(offer(s, rand)); }
@@ -306,10 +313,10 @@ const Core = (() => {
     if (has(s, 'lone') && !near.some(j => s.board[j])) b += 0.6;
     if (has(s, 'flanks') && (i % COLS === 0 || i % COLS === COLS - 1)) b += 0.5;
     if (has(s, 'squad') && s.board.filter(p => p && p.t === me.t).length >= 4) b += 0.2;
-    if (has(s, 'spectrum') && Object.keys(TYPES).every(t => s.board.some(p => p && p.t === t))) b *= 1.25;
+    if (has(s, 'spectrum') && new Set(s.board.filter(Boolean).map(p => p.t)).size >= 5) b *= 1.25;
     return b;
   }
-  const HIT = { tria: 3, trib: 0.62, tric: 0.85, circc: 0.9, diaa: 1.4, diac: 1.1 }, RATE = { tria: 0.42, trib: 2 };
+  const HIT = { tria: 3, trib: 0.62, tric: 0.85, circc: 0.9, diaa: 1.4, diac: 1.1, penta: 2.5, pentb: 0.6 }, RATE = { tria: 0.42, trib: 2, penta: 0.5, pentb: 2 };
   const damage = (s, i) => { const p = s.board[i]; return TYPES[p.t].dmg ? TYPES[p.t].dmg * power(p.l) * (HIT[p.t + form(p)] || 1) * mods(p).dmg * boost(s, i) * (1 + s.up.power * 0.12) : 0; };
   const rateOf = (s, p, i = -1) => TYPES[p.t].rate * (RATE[p.t + form(p)] || 1) * mods(p).rate * (i < 0 ? 1 : 1 + around(s, i, 'quick')) * (p.t === 'tri' && has(s, 'twin') ? 0.9 : 1);
   const slowOf = p => form(p) === 'a' ? Math.min(0.82, 0.5 + 0.03 * p.l) : Math.min(0.7, 0.32 + 0.03 * p.l);
@@ -373,7 +380,7 @@ const Core = (() => {
     const warm = has(s, 'warm') ? 1 + Math.min(0.3, 0.03 * s.warm) : 1; s.warm = 0;
     const lucky = s.board.reduce((a, p) => a + (p ? mods(p).lucky : 0), 0);
     const army = {}; for (const p of s.board) if (p && TYPES[p.t].dmg) army[p.t] = (army[p.t] || 0) + 1 + p.l / 100;
-    return { mirror: Object.keys(army).sort((x, y) => army[y] - army[x])[0], count: s.board.map(() => 0), rapid: s.board.map(() => 0), sums: [], warm, lucky, warded: false, meteor: has(s, 'meteor'), w: s.w, t: 0, spawn, next: 0, en: [], shots: [], cool: s.board.map(() => rand() * 0.4), jam: s.board.map(() => 0), base, per: pay / sum, total: pay, earned: 0, killed: 0, run: 0, last: -9, leaked: false, star, ev: [], over: null, rand };
+    return { mines: [], mirror: Object.keys(army).sort((x, y) => army[y] - army[x])[0], count: s.board.map(() => 0), rapid: s.board.map(() => 0), sums: [], warm, lucky, warded: false, meteor: has(s, 'meteor'), w: s.w, t: 0, spawn, next: 0, en: [], shots: [], cool: s.board.map(() => rand() * 0.4), jam: s.board.map(() => 0), base, per: pay / sum, total: pay, earned: 0, killed: 0, run: 0, last: -9, leaked: false, star, ev: [], over: null, rand };
   }
 
   function hurt(s, b, e, d, quiet, o = {}) {
@@ -477,6 +484,15 @@ const Core = (() => {
       if (!p || !TYPES[p.t].rate) continue;
       b.cool[i] -= dt;
       if (b.cool[i] > 0) continue;
+      if (p.t === 'pent') {
+        const room = form(p) === 'b' ? 6 : 3, own = b.mines.filter(q => q.i === i).length; if (own >= room) { b.cool[i] = 0; continue; }
+        const sum = b.sums[i] || (b.sums[i] = { d: damage(s, i) * b.warm, r: rateOf(s, p, i), spark: around(s, i, 'spark') });
+        // two are ready as the fight begins
+        if (b.count[i]++ > 1) b.cool[i] += 1 / (sum.r * (has(s, 'rush') && b.t < 6 ? 1.5 : 1)); else b.cool[i] = 0;
+        b.mines.push({ i, col: i % COLS, p: 0.46 + b.rand() * 0.42, d: sum.d, f: form(p), m: mods(p), o: { m: mods(p), spark: sum.spark, t: 'pent' }, age: 0 });
+        b.ev.push({ k: 'lay', i });
+        continue;
+      }
       const f1 = form(p), m = mods(p), c = i % COLS, reach = n => q => Math.abs(q.col - c) <= n;
       const e = p.t === 'circ' ? front(b, reach(f1 === 'a' ? 2 : 1)) : p.t === 'dia' ? front(b, f1 === 'c' ? q => q.col >= 0 : reach(f1 === 'b' ? 1 : 0)) : front(b, reach(0)) || (f1 === 'c' ? front(b, reach(1)) : null);
       if (!e) { b.cool[i] = 0; continue; }
@@ -562,6 +578,19 @@ const Core = (() => {
       if (e.p >= 1) { e.dead = true; b.leaked = true; s.hp -= e.leak; b.ev.push({ k: 'leak', e });
         if (has(s, 'spikes')) { b.ev.push({ k: 'spike', col: e.col }); for (const q of b.en.slice()) if (!q.dead && q.col === e.col) hurt(s, b, q, b.base * 3, true); } }
     }
+    for (const q of b.mines) {
+      q.age += dt; if (q.age < 0.35) continue;
+      if (q.f === 'c') q.p = Math.max(0.08, q.p - 0.2 * dt);
+      const step = b.en.find(e => !e.dead && e.col === q.col && e.p > q.p - 0.02 && e.p < q.p + 0.1); if (!step) continue;
+      q.gone = true; b.ev.push({ k: 'boom', col: q.col, p: q.p, f: q.f, twice: !!q.m.after });
+      const d = q.d * (1 + q.m.after) * (has(s, 'stand') && s.hp < maxHp(s) / 3 ? 1.5 : 1);
+      for (const e of b.en.slice()) if (!e.dead && Math.abs(e.col - q.col) <= (q.f === 'a' ? 1 : 0) && Math.abs(e.p - q.p) < 0.13 + q.m.wide) {
+        if (q.m.drag && !e.shield) { e.slow = Math.max(e.slowT > 0 ? e.slow : 0, q.m.drag * (e.k === 'boss' ? 0.5 : 1)); e.slowT = Math.max(e.slowT, 1); }
+        hurt(s, b, e, e === step ? d : d * 0.7, true, q.o);
+      }
+      if (q.m.cluster) { const rest = b.en.filter(e => !e.dead && e !== step && e.p > 0.02 && e.col >= 0), who = []; while (who.length < 2 && rest.length) who.push(rest.splice(Math.floor(b.rand() * rest.length), 1)[0]); if (who.length) b.ev.push({ k: 'cluster', from: { x: q.col, p: q.p }, who }); for (const e of who) hurt(s, b, e, q.d * q.m.cluster, true, q.o); }
+    }
+    b.mines = b.mines.filter(q => !q.gone);
     b.en = b.en.filter(e => !e.dead);
     if (s.hp <= 0) finish(s, b, false);
     else if (b.next >= b.spawn.length && !b.en.length) finish(s, b, true);

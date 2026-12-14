@@ -2,7 +2,7 @@
 // "planner" rearranges the board for each wave; "careless" buys and merges but never plans.
 const C = require('../core.js');
 
-const ATT = new Set(['tri', 'circ', 'dia']);
+const ATT = new Set(['tri', 'circ', 'dia', 'pent']);
 function mergeAll(s, n) {
   for (let again = true; again;) {
     again = false;
