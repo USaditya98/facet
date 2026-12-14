@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '1.5'; // set by tools/release.js, together with version.json
+const VERSION = '1.6'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -104,10 +104,10 @@ function layout() {
   const rows = Core.rowsOf(s), gap = 5;
   L.top = $('top').offsetHeight / css + 4;
   const bottom = H - $('bottom').offsetHeight / css - 4;
-  L.shopH = 88; L.shopY = bottom - L.shopH;
+  L.shopH = 56; L.shopY = bottom - L.shopH;
   const room = L.shopY - L.top - 26;
   L.bx = 10; L.w = (W - 20 - (COLS - 1) * gap) / COLS; L.pw = L.w + gap;
-  L.s = clamp((room - Math.max(125, room * 0.34)) / rows - gap, 26, L.w * 1.14);
+  L.s = clamp((room - Math.max(125, room * 0.34)) / rows - gap, 26, L.w * 0.94);
   L.p = L.s + gap; L.z = Math.min(L.s, L.w); L.full = W - 20;
   L.by = L.shopY - 12 - rows * L.p + gap;
   L.wall = L.by - 15;
@@ -146,7 +146,7 @@ function piece(c, p, x, y, r, number = true) {
   for (let i = 0; i < marks; i++) { path(c, p.t, x, y, r * (1.02 - i * 0.14)); c.stroke(); }
   if (!number) return;
   c.fillStyle = p.t === 'circ' ? INK : '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
-  c.font = `800 ${r * (p.l > 9 ? (p.t === 'tri' ? 0.64 : 0.72) : 0.86)}px ${font()}`;
+  c.font = `800 ${r * (p.l > 9 ? (p.t === 'tri' ? 0.74 : 0.86) : 0.98)}px ${font()}`;
   c.fillText(p.l, x, y + (p.t === 'tri' ? r * 0.24 : r * 0.05));
   if (p.f) badge(c, p.t + p.f, x + r * 0.86, y - r * 0.8, r * 0.46);
 }
@@ -259,9 +259,9 @@ function draw() {
     const v = vis[i], idle = calm || battle ? 0 : Math.sin(real * 2.1 + i * 0.9) * 0.014, sq = clamp(v.q, -0.35, 0.35);
     const off = battle && !battle.over && battle.jam[i] > 0;
     if (off) cx.globalAlpha = 0.3;
-    pose(v.old || p, v.x + (off && !calm ? Math.sin(real * 46 + i) * 0.8 : 0), v.y, L.z * 0.33, { sx: v.s * (1 + sq + idle), sy: v.s * (1 - sq + idle), flash: v.f });
-    if (!battle && Core.canEvolve(p) && !v.old) badge(cx, 'ready', v.x + L.z * 0.3, v.y - L.z * 0.28 + (calm ? 0 : Math.sin(real * 5) * 2), L.z * 0.17, FILL.hex);
-    if (off) { cx.globalAlpha = 1; const q = L.z * 0.28; cx.strokeStyle = INK; cx.lineWidth = 5; cx.lineCap = 'round'; cx.beginPath(); cx.moveTo(v.x - q, v.y + q); cx.lineTo(v.x + q, v.y - q); cx.stroke(); cx.lineCap = 'butt'; }
+    pose(v.old || p, v.x + (off && !calm ? Math.sin(real * 46 + i) * 0.8 : 0), v.y, L.z * 0.28, { sx: v.s * (1 + sq + idle), sy: v.s * (1 - sq + idle), flash: v.f });
+    if (!battle && Core.canEvolve(p) && !v.old) badge(cx, 'ready', v.x + L.z * 0.28, v.y - L.z * 0.26 + (calm ? 0 : Math.sin(real * 5) * 2), L.z * 0.17, FILL.hex);
+    if (off) { cx.globalAlpha = 1; const q = L.z * 0.25; cx.strokeStyle = INK; cx.lineWidth = 5; cx.lineCap = 'round'; cx.beginPath(); cx.moveTo(v.x - q, v.y + q); cx.lineTo(v.x + q, v.y - q); cx.stroke(); cx.lineCap = 'butt'; }
   }
 
   if (battle) drawBattle();
@@ -276,15 +276,15 @@ function draw() {
   cx.globalAlpha = 1;
   cx.restore();
 
-  for (const g of ghosts) { const q = g.age / g.life, k = q * q; pose(g.p, g.x + (g.tx - g.x) * k, g.y + (g.ty - g.y) * k, L.z * 0.35, { sx: 1 - k * 0.15 }); }
+  for (const g of ghosts) { const q = g.age / g.life, k = q * q; pose(g.p, g.x + (g.tx - g.x) * k, g.y + (g.ty - g.y) * k, L.z * 0.3, { sx: 1 - k * 0.15 }); }
   shop(held);
   for (const c of coins) {
     if (c.age < 0) continue;
     const q = c.age / c.life, k = q * q * (3 - 2 * q), u = 1 - k;
     const x = u * u * c.x + 2 * u * k * c.mx + k * k * c.tx, y = u * u * c.y + 2 * u * k * c.my + k * k * c.ty;
-    if (c.shard) pose({ t: 'dia', l: 1 }, x, y, 8, { rot: q * 6, sx: 1 }); else { cx.fillStyle = FILL.circ; cx.beginPath(); cx.arc(x, y, 4.6 - q * 1.2, 0, TAU); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke(); }
+    if (c.shard) { cx.save(); cx.translate(x, y); cx.rotate(q * 6); cx.scale(0.72, 1); poly(cx, 0, 0, 10, 4, 0); cx.restore(); cx.fillStyle = FILL.hex; cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke(); } else { cx.fillStyle = FILL.circ; cx.beginPath(); cx.arc(x, y, 4.6 - q * 1.2, 0, TAU); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke(); }
   }
-  if (held) pose(held.piece, held.rx, held.ry, L.z * 0.33, { rot: held.tilt, sx: held.z, lift: 9 });
+  if (held) pose(held.piece, held.rx, held.ry, L.z * 0.3, { rot: held.tilt, sx: held.z, lift: 9 });
   if (banner) {
     const q = banner.age / banner.life, inn = outBack(banner.age * 4.2), out = clamp((q - 0.78) / 0.22, 0, 1), y = L.top + L.fh * 0.42;
     cx.globalAlpha = 1 - out;
@@ -362,8 +362,8 @@ function shop(held) {
   const mid = L.shopY + L.shopH / 2, sell = held && held.src.cell !== undefined;
   if (s.ch) {
     const t = s.ch.target;
-    words(`You: ${tally(s.ch.waves * 100)}`, W / 2, mid - (t ? 16 : 0), 22);
-    if (t) words(`Friend: ${tally(t)}`, W / 2, mid + 16, 16, SOFT, 'center', 600);
+    words(`You: ${tally(s.ch.waves * 100)}`, W / 2, mid - (t ? 11 : 0), 18);
+    if (t) words(`Friend: ${tally(t)}`, W / 2, mid + 13, 14, SOFT, 'center', 600);
     return;
   }
   if (shopOut > 0.01) {
@@ -383,8 +383,8 @@ function shop(held) {
     box(-w / 2, -L.shopH / 2, w, L.shopH, 16, '#fff');
     if (sel) { cx.lineWidth = 3; cx.strokeStyle = INK; cx.beginPath(); cx.roundRect(-w / 2 + 1.5, -L.shopH / 2 + 1.5, w - 3, L.shopH - 3, 15); cx.stroke(); }
     const base = cx.globalAlpha;
-    if (!gone) { cx.globalAlpha = base * (can ? 1 : 0.35); pose(o, 0, -10, 19, { sx: 1 + c.up * 0.12, rot: calm ? 0 : Math.sin(real * 8) * 0.06 * c.up }); }
-    cx.globalAlpha = base; words(fmt(Core.cost(o.l)), 0, 28, 16, can ? INK : SOFT);
+    if (!gone) { cx.globalAlpha = base * (can ? 1 : 0.35); pose(o, -w * (w < 100 ? 0.27 : 0.2), 0, w < 100 ? 13 : 14, { sx: 1 + c.up * 0.12, rot: calm ? 0 : Math.sin(real * 8) * 0.06 * c.up }); }
+    cx.globalAlpha = base; words(fmt(Core.cost(o.l)), w * 0.19, 1, w < 100 ? 13.5 : 17, can ? INK : SOFT);
     cx.restore();
   });
   cards.length = s.offers.length; cards.fresh = false;
@@ -557,7 +557,7 @@ function finale() {
 const pieceOf = src => src.offer !== undefined ? s.offers[src.offer] : s.board[src.cell];
 function tryDrop(src, cell, from) {
   const was = { ...pieceOf(src) }, there = s.board[cell] && { ...s.board[cell] }, best = Math.max(0, ...s.board.map(p => p ? p.l : 0));
-  if (!from) from = src.cell !== undefined ? { x: vis[src.cell].x, y: vis[src.cell].y } : { x: cardX(src.offer) + cardW() / 2, y: L.shopY + 34 };
+  if (!from) from = src.cell !== undefined ? { x: vis[src.cell].x, y: vis[src.cell].y } : { x: cardX(src.offer) + cardW() / 2, y: L.shopY + L.shopH / 2 };
   const r = Core.drop(s, src, cell), v = vis[cell];
   picked = null;
   if (r === 'poor') { toast('Not enough energy yet'); tone(180, 0.12, 'triangle', 0.08, 140); }
@@ -616,19 +616,21 @@ function tip() {
   if (!on.length) return 'Drag a shape from below onto the board. Shapes in a column defend that column.';
   if (!s.merges && s.energy >= 10) return 'Drop a shape onto a matching one to merge them into a stronger shape.';
   if (!s.top) return 'Enemies shown above will come down those columns. Line up your shapes, then press Fight.';
-  if (s.top === 1 && s.shards) return 'You earned a shard. Spend shards in Upgrades on boosts that last forever.';
+  if (s.top === 1 && s.shards) return 'You earned a shard. Tap the arrow button below to spend shards on boosts that last forever.';
   return '';
 }
 function refresh() {
   if (!battle && !s.offers.length) Core.fillOffers(s);
   $('shards').textContent = fmt(s.shards);
-  $('sector').textContent = `Sector ${Core.sectorOf(s.w)}`;
+  $('sector').textContent = Core.sectorOf(s.w);
   const at = s.w % Core.WAVES;
   $('pips').innerHTML = Array.from({ length: Core.WAVES }, (_, i) => `<i class="${i < at ? 'done' : i === at ? 'now' : ''}"></i>`).join('');
   $('pips').setAttribute('aria-label', `Wave ${at + 1} of ${Core.WAVES}`);
   $('fightBtn').textContent = battle ? (speed === 1 ? 'Speed up' : 'Normal speed') : Core.perksOwed(s) ? 'Choose perk' : at === Core.WAVES - 1 ? 'Fight boss' : 'Fight';
   $('rerollBtn').disabled = !!battle || s.energy < Core.rerollCost(s);
-  $('rerollCost').textContent = Core.rerollCost(s) ? `${fmt(Core.rerollCost(s))} energy` : 'Free';
+  const price = Core.rerollCost(s);
+  $('rerollCost').textContent = price ? fmt(price) : 'Free';
+  $('rerollBtn').setAttribute('aria-label', `Reroll shapes, ${price ? `${fmt(price)} energy` : 'free'}`);
   if (!battle) $('updateBtn').hidden = !newer; // never appears in the middle of a fight
   $('upBtn').disabled = $('leaveBtn').disabled = !!battle;
   $('upDot').hidden = !!battle || !Object.entries(Core.UPGRADES).some(([k, u]) => s.up[k] < u.max && s.shards >= u.cost(s.up[k]));
@@ -685,6 +687,20 @@ const ICONS = {
   chill(c) { dot(c, 50, 50, 42, 'rgba(47,123,239,.28)'); enemy(c, 'basic', 50, 50, 24); for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3; line(c, 50 - Math.cos(a) * 13, 50 - Math.sin(a) * 13, 50 + Math.cos(a) * 13, 50 + Math.sin(a) * 13, '#fff', 4); } },
   spectrum(c) { Object.keys(FILL).forEach((t, i) => { const a = -Math.PI / 2 + i * TAU / 5; piece(c, { t, l: 1 }, 50 + Math.cos(a) * 31, 52 + Math.sin(a) * 31, 13, false); }); },
 };
+const coin = (c, x, y, r) => { dot(c, x, y, r, FILL.circ); c.fillStyle = INK; c.beginPath(); [[0.12, -0.68], [-0.46, 0.11], [-0.08, 0.11], [-0.16, 0.68], [0.45, -0.14], [0.06, -0.14]].forEach(([a, b]) => c.lineTo(x + a * r, y + b * r)); c.closePath(); c.fill(); };
+const arrowUp = (c, x, y, h, col) => { line(c, x, y + h, x, y, col, 9); line(c, x - 13, y + 13, x, y, col, 9); line(c, x + 13, y + 13, x, y, col, 9); };
+const plate = (c, x, y, w, h, fill, r = 5) => { c.fillStyle = fill; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
+// One picture for each upgrade.
+Object.assign(ICONS, {
+  power(c) { piece(c, { t: 'tri', l: 1 }, 34, 54, 25, false); arrowUp(c, 78, 22, 56, FILL.tri); },
+  bounty(c) { coin(c, 36, 52, 29); arrowUp(c, 82, 22, 56, FILL.sq); },
+  core(c) { for (const [x, y, w] of [[8, 24, 38], [51, 24, 41], [8, 43, 20], [33, 43, 36], [74, 43, 18], [8, 62, 38], [51, 62, 41]]) plate(c, x, y, w, 15, INK, 3); },
+  rows(c) { for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) plate(c, 14 + q * 25, 10 + r * 21 + (r === 2 ? 5 : 0), 21, 17, r === 2 ? FILL.sq : '#B4C0D2'); line(c, 50, 80, 50, 96, FILL.sq, 6); line(c, 42, 88, 58, 88, FILL.sq, 6); },
+  cards(c) { [['tri', 6], ['circ', 36]].forEach(([t, x]) => { plate(c, x, 26, 27, 48, '#fff', 7); c.strokeStyle = INK; c.lineWidth = 3; c.stroke(); piece(c, { t, l: 1 }, x + 13.5, 50, 8, false); }); plate(c, 67, 26, 27, 48, FILL.sq, 7); line(c, 80.5, 41, 80.5, 59, '#fff', 5); line(c, 71.5, 50, 89.5, 50, '#fff', 5); },
+  crit(c) { c.fillStyle = FILL.circ; c.beginPath(); for (let i = 0; i < 20; i++) { const a = i * Math.PI / 10, r = i % 2 ? 33 : 47; c.lineTo(50 + Math.cos(a) * r, 50 + Math.sin(a) * r); } c.closePath(); c.fill(); c.fillStyle = INK; c.font = `800 34px ${font()}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('x3', 50, 52); },
+  night(c) { c.fillStyle = FILL.hex; c.beginPath(); c.arc(42, 46, 34, 0.35, 4.6); c.arc(56, 34, 27, 4.1, 0.95, true); c.closePath(); c.fill(); coin(c, 70, 66, 22); },
+});
+const GEM = '<svg class="gem" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 20 12l-8 10.5L4 12z"/><path d="M12 1.5 15 12l-3 10.5L9 12z"/></svg>';
 function line(c, x, y, u, v, col, w) { c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, y); c.lineTo(u, v); c.stroke(); c.lineCap = 'butt'; }
 function ring(c, x, y, r, col, w) { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke(); }
 function dot(c, x, y, r, col) { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); }
@@ -816,9 +832,9 @@ function show(html) {
 }
 function close() { $('modal').hidden = true; refresh(); if (waiting !== null && !battle) openLink(); }
 function upgrades() {
-  show(`<h2>Upgrades</h2><p>Permanent. You have ${fmt(s.shards)} shards. Earn more by clearing new waves.</p><div style="margin-top:14px">${Object.entries(Core.UPGRADES).map(([k, u]) => {
+  show(`<h2>Upgrades</h2><p class="purse">${GEM}<b>${fmt(s.shards)}</b> shards to spend. These last forever.</p><div class="ups">${Object.entries(Core.UPGRADES).map(([k, u]) => {
     const l = s.up[k], max = l >= u.max, c = max ? 0 : u.cost(l);
-    return `<div class="up"><div><b>${u.name}</b><span>Now: ${u.text(l)}</span>${max ? '' : `<span>Next: ${u.text(l + 1)}</span>`}</div><button data-up="${k}" aria-label="Buy ${u.name}" ${max || s.shards < c ? 'disabled' : ''}>${max ? 'Max' : `${fmt(c)}<small>shards</small>`}</button></div>`;
+    return `<div class="up"><canvas data-icon="${k}"></canvas><div><b>${u.name}</b><span>${u.value(l)}${max ? '' : ` <i>→</i> <em>${u.value(l + 1)}</em>`}</span></div><button data-up="${k}" aria-label="${max ? `${u.name}, fully upgraded` : `Buy ${u.name}: ${u.text(l + 1)}, for ${fmt(c)} shards`}" ${max || s.shards < c ? 'disabled' : ''}>${max ? 'Max' : `${GEM}${fmt(c)}`}</button></div>`;
   }).join('')}</div><div class="stack"><button data-do="close">Done</button></div>`);
 }
 function menu() {
