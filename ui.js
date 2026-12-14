@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '1.3'; // set by tools/release.js, together with version.json
+const VERSION = '1.4'; // set by tools/release.js, together with version.json
 const $ = id => document.getElementById(id);
 const cv = $('game'), cx = cv.getContext('2d');
 const TAU = Math.PI * 2, W = 400, INK = '#1B2236', BG = '#DCE4EF', SOFT = '#56607A';
@@ -10,20 +10,50 @@ const COLS = Core.COLS;
 
 /* ---------- save ---------- */
 const KEY = 'facet-save';
-let s;
-function load() {
+let s, ready = false;
+function revive(old) {
+  if (!old || old.v !== 1 || !Array.isArray(old.board)) return null;
   const fresh = Core.newGame();
+  return { ...fresh, ...old, up: { ...fresh.up, ...old.up } };
+}
+function load() {
+  let old = null;
+  try { old = JSON.parse(localStorage.getItem(KEY)); } catch { /* unreadable save */ }
+  s = revive(old) || Core.newGame();
+}
+// Browsers can hold localStorage in memory for a while, and lose it if the app is killed.
+// IndexedDB with strict durability reaches the disk before it reports success, so every save goes to both.
+const disk = new Promise(done => {
   try {
-    const old = JSON.parse(localStorage.getItem(KEY));
-    if (old && old.v === 1 && Array.isArray(old.board)) { s = { ...fresh, ...old, up: { ...fresh.up, ...old.up } }; return; }
-  } catch { /* unreadable save: start fresh */ }
-  s = fresh;
+    const q = indexedDB.open('facet', 1);
+    q.onupgradeneeded = () => q.result.createObjectStore('save');
+    q.onsuccess = () => done(q.result); q.onerror = () => done(null);
+  } catch { done(null); }
+});
+async function diskSave(data) {
+  const db = await disk; if (!db) return false;
+  return new Promise(done => {
+    try {
+      const t = db.transaction('save', 'readwrite', { durability: 'strict' });
+      t.objectStore('save').put(data, KEY);
+      t.oncomplete = () => done(true); t.onerror = t.onabort = () => done(false);
+    } catch { done(false); }
+  });
+}
+async function diskLoad() {
+  const db = await disk; if (!db) return null;
+  return new Promise(done => {
+    try { const q = db.transaction('save').objectStore('save').get(KEY); q.onsuccess = () => done(q.result || null); q.onerror = () => done(null); } catch { done(null); }
+  });
 }
 // Battles are never saved half-way; reopening mid-battle returns you to the planning step.
-function store() {
-  if (battle && !battle.over) return;
-  s.seen = Date.now();
-  try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage blocked */ }
+// Resolves to true once the save is safely stored.
+async function store() {
+  if (!ready || battle && !battle.over) return false;
+  s.seen = Date.now(); s.rev = (s.rev || 0) + 1; // the higher rev is the newer copy
+  const text = JSON.stringify(s); let quick = false;
+  try { localStorage.setItem(KEY, text); quick = true; } catch { /* storage blocked */ }
+  return await diskSave(JSON.parse(text)) || quick;
 }
 function fmt(n) {
   n = Math.floor(n);
@@ -472,11 +502,12 @@ function tick(dt) {
 
 // The result is saved at once; the celebration plays before the next screen appears.
 function finale() {
-  const o = battle.over, mine = battle;
-  store();
+  const o = battle.over, mine = battle, saved = store();
   if (o.win) {
     for (let i = 0; i < Core.rowsOf(s) * COLS; i++) if (s.board[i]) later((i % COLS) * 0.06 + Math.floor(i / COLS) * 0.04 + 0.1, () => { vis[i].vy -= calm ? 0 : 330; kicked(i, -3); });
     say(o.boss ? 'Boss down' : 'Wave cleared', `+${fmt(o.earned)} energy${o.shards ? `  +${o.shards} shard${o.shards > 1 ? 's' : ''}` : ''}`, o.boss ? FILL.hex : '#0E7E57', o.boss ? 1.7 : 1.25);
+    const shown = banner;
+    saved.then(ok => { if (ok) shown.sub += '  ·  Saved'; else toast("Couldn't save. This browser is blocking storage."); });
     (o.boss ? [392, 494, 587, 784, 988] : [392, 494, 587]).forEach((f, i) => tone(f, 0.28, 'triangle', 0.12, f, i * 0.09));
     if (o.shards) later(0.35, () => fly(W / 2, L.top + L.fh * 0.42, Math.min(o.shards, 12), true));
     if (o.boss) for (let i = 0; i < 4; i++) later(0.15 + i * 0.2, () => shards(60 + i * 93, L.top + 80 + (i % 2) * 60, 22, 1.4, Object.values(FILL)));
@@ -569,6 +600,7 @@ function refresh() {
   $('info').classList.toggle('on', !!t);
 }
 function fight() {
+  if (!ready) return;
   wake();
   if (battle) { speed = speed === 1 ? 2.5 : 1; return refresh(); }
   if (Core.perksOwed(s)) return choosePerk();
@@ -685,7 +717,7 @@ const DO = {
   async check() { const r = await checkUpdate(); if (r === null) toast("Couldn't check. Are you online?"); else if (r) menu(); else toast('You have the latest version'); },
   sound() { s.sound = !s.sound; wake(); store(); menu(); },
   wipe() { show('<h2>Start over?</h2><p>This erases your board, shards, upgrades and perks for good.</p><div class="stack"><button class="primary" data-do="close">Keep my progress</button><button data-do="wipeYes">Erase everything</button></div>'); },
-  wipeYes() { const on = s.sound; battle = picked = drag = banner = null; timers = []; ghosts = []; vis.forEach((_, i) => { vis[i] = rest(); }); cards.length = 0; s = Core.newGame(); s.sound = on; store(); layout(); close(); },
+  wipeYes() { const on = s.sound; battle = picked = drag = banner = null; timers = []; ghosts = []; vis.forEach((_, i) => { vis[i] = rest(); }); cards.length = 0; const rev = s.rev; s = Core.newGame(); s.sound = on; s.rev = rev; store(); layout(); close(); },
   async install() {
     if (!installEvt) return toast('Tap Share, then Add to Home Screen');
     installEvt.prompt(); await installEvt.userChoice; installEvt = null; menu();
@@ -704,8 +736,8 @@ addEventListener('keydown', e => { if (e.key === 'Escape') $('modal').hidden ? m
 /* ---------- pointer: drag, or tap a shape and then tap where it goes ---------- */
 const at = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / L.css, y: (e.clientY - r.top) / L.css }; };
 cv.addEventListener('pointerdown', e => {
+  if (drag || !ready) return;
   wake();
-  if (drag) return;
   const { x, y } = at(e), cell = cellFrom(x, y), off = offerFrom(x, y);
   if (battle) { if (cell >= 0) toast('You can rearrange between waves'); return; }
   const src = cell >= 0 && s.board[cell] ? { cell } : off >= 0 ? { offer: off } : null;
@@ -756,7 +788,7 @@ async function checkUpdate() {
 async function update() {
   if (battle) return toast('Finish this wave first, then update');
   const b = $('updateBtn'), label = b.innerHTML;
-  store(); b.disabled = true; b.textContent = 'Updating…';
+  b.disabled = true; b.textContent = 'Updating…'; await store();
   try {
     // Fetch everything fresh before restarting, so a dropped connection can't leave half an update.
     const latest = (await (await fetch('version.json', { cache: 'no-store' })).json()).version;
@@ -770,7 +802,7 @@ $('updateBtn').onclick = update;
 
 /* ---------- away earnings, install, offline ---------- */
 function welcome() {
-  if (battle) return;
+  if (battle || !ready) return;
   const got = Core.collectAway(s); store(); refresh();
   if (got && $('modal').hidden) show(`<h2>Welcome back</h2><p>Your base gathered ${fmt(got.energy)} energy while you were away. It stores up to ${Core.awayHours(s)} hours' worth.</p><div class="stack"><button class="primary" data-do="close">Continue</button></div>`);
 }
@@ -785,8 +817,15 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 /* ---------- go ---------- */
-load(); layout(); money = s.energy; cards.fresh = true; welcome();
-if (Core.perksOwed(s) && $('modal').hidden) choosePerk();
+load(); layout();
+async function begin() {
+  const kept = revive(await Promise.race([diskLoad(), new Promise(r => setTimeout(r, 3000, null))]));
+  if (kept && (kept.rev || 0) > (s.rev || 0)) s = kept;
+  ready = true;
+  layout(); money = s.energy; cards.fresh = true; welcome();
+  if (Core.perksOwed(s) && $('modal').hidden) choosePerk();
+  requestAnimationFrame(frame);
+}
 new ResizeObserver(layout).observe($('bottom'));
 new ResizeObserver(layout).observe($('stage'));
 new ResizeObserver(layout).observe($('top'));
@@ -795,4 +834,4 @@ addEventListener('online', () => checkUpdate());
 setInterval(() => { if (!document.hidden) checkUpdate(); }, 30 * 60000);
 let last = 0;
 function frame(t) { const dt = Math.min(0.05, (t - last) / 1000 || 0); last = t; tick(dt); draw(); requestAnimationFrame(frame); }
-requestAnimationFrame(frame);
+begin();
