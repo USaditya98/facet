@@ -20,7 +20,7 @@ function load() {
 }
 // Battles are never saved half-way; reopening mid-battle returns you to the planning step.
 function store() {
-  if (battle) return;
+  if (battle && !battle.over) return;
   s.seen = Date.now();
   try { localStorage.setItem(KEY, JSON.stringify(s)); } catch { /* storage blocked */ }
 }
@@ -47,11 +47,18 @@ function tone(f, dur, type = 'sine', vol = 0.12, to = f, delay = 0) {
 const buzz = p => { if (s.sound && navigator.vibrate) navigator.vibrate(p); };
 
 /* ---------- state ---------- */
-let battle = null, speed = 1, time = 0, shake = 0;
+const CELLS = COLS * Core.MAX_ROWS, CHIME = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28];
+let battle = null, speed = 1;
 let drag = null;      // { src, piece, x, y, moved }
 let picked = null;    // tapped source, waiting for a second tap
-let parts = [], beams = [], rings = [], labels = [];
-const pop = Array(COLS * Core.MAX_ROWS).fill(0), kick = Array(COLS * Core.MAX_ROWS).fill(0);
+// Everything below only affects how things look.
+let real = 0, shake = 0, slow = 0, shopOut = 0, sellT = 0, banner = null, money = 0, moneyText = '';
+let streak = 0, lastKill = -9, chain = 0, lastMerge = -9;
+let parts = [], beams = [], rings = [], labels = [], corpses = [], coins = [], ghosts = [], timers = [];
+const streakPop = { n: 0, t: 0, b: 0 }, wall = { now: 1, lag: 1, hit: 0 }, cards = [], cellGlow = Array(CELLS).fill(0);
+const glow = Array.from({ length: COLS }, () => ({ a: 0, c: INK }));
+const rest = () => ({ x: 0, y: 0, vx: 0, vy: 0, s: -1, vs: 0, q: 0, vq: 0, f: 0, old: null }); // s < 0: snap to the cell first
+const vis = Array.from({ length: CELLS }, rest);
 
 /* ---------- layout ---------- */
 const L = {};
@@ -125,160 +132,362 @@ function box(x, y, w, h, r, fill) { cx.beginPath(); cx.roundRect(x, y, w, h, r);
 function words(t, x, y, size, color = INK, align = 'center', weight = 800) { cx.fillStyle = color; cx.textAlign = align; cx.textBaseline = 'middle'; cx.font = `${weight} ${size}px ${font()}`; cx.fillText(t, x, y); }
 
 /* ---------- drawing ---------- */
+const outBack = t => { t = clamp(t, 0, 1) - 1; return 1 + 2.4 * t * t * t + 1.4 * t * t; };
+const ease = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
+const foeX = e => L.bx + e.x * L.p + L.s / 2;
+
+// Draw a piece with rotation, stretch and a white flash.
+function pose(p, x, y, r, o = {}) {
+  const sx = o.sx === undefined ? 1 : o.sx, sy = o.sy === undefined ? sx : o.sy;
+  if (sx <= 0.01 || sy <= 0.01) return;
+  cx.save(); cx.translate(x, y); if (o.rot) cx.rotate(o.rot); cx.scale(sx, sy);
+  if (o.lift) { cx.save(); cx.translate(0, o.lift); cx.globalAlpha *= 0.16; path(cx, p.t, 0, 0, r * 1.08); cx.fillStyle = INK; cx.fill(); cx.restore(); }
+  piece(cx, p, 0, 0, r);
+  if (o.flash > 0.01) { cx.globalAlpha *= Math.min(1, o.flash); path(cx, p.t, 0, 0, r); cx.fillStyle = cx.strokeStyle = '#fff'; cx.lineWidth = r * 0.28; cx.stroke(); cx.fill(); }
+  cx.restore();
+}
+
 function draw() {
   cx.setTransform(scale, 0, 0, scale, 0, 0);
   cx.fillStyle = BG; cx.fillRect(0, 0, W, H + 1);
   cx.save();
-  if (shake && !calm) cx.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  if (shake > 0.2 && !calm) cx.translate(Math.sin(real * 71) * shake * 0.5, Math.cos(real * 57) * shake * 0.5);
   const held = drag && drag.moved ? drag : null, hover = held ? cellFrom(held.x, held.y) : -1;
   const activeSrc = held ? held.src : picked, active = activeSrc && pieceOf(activeSrc);
+  const n = Core.rowsOf(s) * COLS;
 
   // lanes
-  for (let c = 0; c < COLS; c++) box(laneX(c) - L.s / 2, L.top, L.s, L.fh - 4, 10, '#E9EEF6');
-  const aim = hover >= 0 ? hover : activeSrc && activeSrc.cell !== undefined ? activeSrc.cell : -1;
-  if (active && aim >= 0 && !battle) {
-    const c = aim % COLS, reach = active.t === 'circ' ? 1 : active.t === 'tri' || active.t === 'dia' ? 0 : -1;
-    for (let q = c - reach; q <= c + reach; q++) if (q >= 0 && q < COLS) { cx.globalAlpha = 0.22; box(laneX(q) - L.s / 2, L.top, L.s, L.fh - 4, 10, FILL[active.t]); cx.globalAlpha = 1; }
+  for (let c = 0; c < COLS; c++) {
+    box(laneX(c) - L.s / 2, L.top, L.s, L.fh - 4, 10, '#E9EEF6');
+    if (glow[c].a > 0.01) { cx.globalAlpha = glow[c].a; box(laneX(c) - L.s / 2, L.top, L.s, L.fh - 4, 10, glow[c].c); cx.globalAlpha = 1; }
   }
-  if (!battle) preview();
+  if (streakPop.n > 2 && streakPop.t > 0) {
+    cx.globalAlpha = Math.min(1, streakPop.t) * 0.13;
+    words(`x${streakPop.n}`, W / 2, L.top + L.fh * 0.52, 120 * (1 + streakPop.b * 0.25));
+    cx.globalAlpha = 1;
+  }
+  if (!battle || battle.t < 0.3) preview(battle ? battle.t / 0.3 : 0);
 
   // wall
-  const max = Core.maxHp(s), full = COLS * L.p - 6;
-  box(L.bx, L.wall - 2, full, 9, 4.5, '#B9C5D6');
-  const hp = clamp(s.hp / max, 0, 1);
-  if (hp > 0) box(L.bx, L.wall - 2, Math.max(9, full * hp), 9, 4.5, hp < 0.35 ? '#F0503C' : INK);
+  const full = COLS * L.p - 6, jolt = wall.hit * 4;
+  box(L.bx, L.wall - 2 + jolt, full, 9, 4.5, '#B9C5D6');
+  if (wall.lag > 0.005) box(L.bx, L.wall - 2 + jolt, Math.max(9, full * wall.lag), 9, 4.5, '#F9A99D');
+  if (wall.now > 0.005) box(L.bx, L.wall - 2 + jolt, Math.max(9, full * wall.now), 9, 4.5, wall.now < 0.35 || wall.hit > 0.4 ? '#F0503C' : INK);
 
   // board
-  for (let i = 0; i < Core.rowsOf(s) * COLS; i++) {
-    const { x, y } = cellAt(i), p = s.board[i];
-    box(x - L.s / 2, y - L.s / 2, L.s, L.s, 12, i === hover ? '#fff' : '#F4F7FB');
+  for (let i = 0; i < n; i++) {
+    const { x, y } = cellAt(i), p = s.board[i], k = L.s * (1 + cellGlow[i] * 0.06);
+    box(x - k / 2, y - k / 2, k, k, 12, cellGlow[i] > 0.5 ? '#fff' : '#F4F7FB');
     const mine = activeSrc && activeSrc.cell === i;
-    if (active && !mine && Core.same(active, p) && !battle) { cx.lineWidth = 4; cx.strokeStyle = FILL[p.t]; cx.globalAlpha = 0.6 + 0.4 * Math.sin(time * 7); cx.beginPath(); cx.roundRect(x - L.s / 2 + 2, y - L.s / 2 + 2, L.s - 4, L.s - 4, 10); cx.stroke(); cx.globalAlpha = 1; }
+    if (active && !mine && Core.same(active, p) && !battle) {
+      const q = L.s - 4 + Math.sin(real * 7) * 3;
+      cx.lineWidth = 4; cx.strokeStyle = FILL[p.t]; cx.beginPath(); cx.roundRect(x - q / 2, y - q / 2, q, q, 11); cx.stroke();
+    }
     if (picked && picked.cell === i) { cx.lineWidth = 3; cx.strokeStyle = INK; cx.beginPath(); cx.roundRect(x - L.s / 2 + 1.5, y - L.s / 2 + 1.5, L.s - 3, L.s - 3, 11); cx.stroke(); }
   }
-  // hexagon links
-  for (let i = 0; i < Core.rowsOf(s) * COLS; i++) if (s.board[i] && s.board[i].t === 'hex') for (const j of Core.neighbours(i)) if (s.board[j] && Core.TYPES[s.board[j].t].dmg) {
-    const a = cellAt(i), b = cellAt(j); cx.strokeStyle = FILL.hex; cx.lineWidth = 6; cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke();
+  // hexagon links, with power flowing outwards
+  for (let i = 0; i < n; i++) if (s.board[i] && s.board[i].t === 'hex') for (const j of Core.neighbours(i)) if (s.board[j] && Core.TYPES[s.board[j].t].dmg && !(held && (held.src.cell === i || held.src.cell === j))) {
+    const a = vis[i], b = vis[j];
+    cx.strokeStyle = FILL.hex; cx.lineWidth = 6; cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke();
+    if (!calm) { cx.strokeStyle = '#D9C2FF'; cx.lineWidth = 2.5; cx.setLineDash([5, 13]); cx.lineDashOffset = -real * (battle ? 46 : 18); cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke(); cx.setLineDash([]); }
   }
-  for (let i = 0; i < Core.rowsOf(s) * COLS; i++) {
+  for (let i = 0; i < n; i++) {
     const p = s.board[i]; if (!p || held && held.src.cell === i) continue;
-    const { x, y } = cellAt(i), grow = calm ? 1 : 1 + Math.sin(pop[i] * Math.PI) * 0.3;
-    piece(cx, p, x, y - kick[i] * 4, L.s * 0.31 * grow);
+    const v = vis[i], idle = calm || battle ? 0 : Math.sin(real * 2.1 + i * 0.9) * 0.014, sq = clamp(v.q, -0.35, 0.35);
+    pose(v.old || p, v.x, v.y, L.s * 0.31, { sx: v.s * (1 + sq + idle), sy: v.s * (1 - sq + idle), flash: v.f });
   }
 
   if (battle) drawBattle();
 
-  for (const r of rings) { cx.globalAlpha = r.t; cx.lineWidth = 5 * r.t; cx.strokeStyle = r.c; cx.beginPath(); cx.arc(r.x, r.y, r.r * (1.15 - r.t * 0.7), 0, TAU); cx.stroke(); }
-  for (const p of parts) { cx.globalAlpha = Math.min(1, p.t * 2); cx.fillStyle = p.c; cx.beginPath(); cx.arc(p.x, p.y, p.r * p.t, 0, TAU); cx.fill(); }
-  for (const t of labels) { cx.globalAlpha = Math.min(1, t.t * 2); words(t.s, t.x, t.y, 17, t.c); }
+  for (const r of rings) { cx.globalAlpha = r.t; cx.lineWidth = (r.w || 5) * r.t; cx.strokeStyle = r.c; cx.beginPath(); cx.arc(r.x, r.y, r.r * (1 - r.t * r.t * 0.75), 0, TAU); cx.stroke(); }
+  for (const p of parts) {
+    cx.globalAlpha = Math.min(1, p.t * 2.5); cx.fillStyle = p.c;
+    if (p.n) poly(cx, p.x, p.y, p.r, p.n, p.a); else { cx.beginPath(); cx.arc(p.x, p.y, p.r * p.t, 0, TAU); }
+    cx.fill();
+  }
+  for (const t of labels) { const k = outBack((1 - t.t) * 5); cx.globalAlpha = Math.min(1, t.t * 2); words(t.s, t.x, t.y, (t.z || 17) * k, t.c); }
   cx.globalAlpha = 1;
   cx.restore();
 
+  for (const g of ghosts) { const q = g.age / g.life, k = q * q; pose(g.p, g.x + (g.tx - g.x) * k, g.y + (g.ty - g.y) * k, L.s * 0.34, { sx: 1 - k * 0.15 }); }
   shop(held);
-  if (held) piece(cx, held.piece, held.x, held.y - held.lift, L.s * 0.38);
+  for (const c of coins) {
+    if (c.age < 0) continue;
+    const q = c.age / c.life, k = q * q * (3 - 2 * q), u = 1 - k;
+    const x = u * u * c.x + 2 * u * k * c.mx + k * k * c.tx, y = u * u * c.y + 2 * u * k * c.my + k * k * c.ty;
+    if (c.shard) pose({ t: 'dia', l: 1 }, x, y, 8, { rot: q * 6, sx: 1 }); else { cx.fillStyle = FILL.circ; cx.beginPath(); cx.arc(x, y, 4.6 - q * 1.2, 0, TAU); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke(); }
+  }
+  if (held) pose(held.piece, held.rx, held.ry, L.s * 0.31, { rot: held.tilt, sx: held.z, lift: 9 });
+  if (banner) {
+    const q = banner.age / banner.life, inn = outBack(banner.age * 4.2), out = clamp((q - 0.78) / 0.22, 0, 1), y = L.top + L.fh * 0.42;
+    cx.globalAlpha = 1 - out;
+    const h = (banner.sub ? 84 : 62) * Math.max(0, inn);
+    cx.fillStyle = banner.c; cx.fillRect(0, y - h / 2, W, h);
+    const slide = (1 - Math.min(1, inn)) * -120 + out * 90;
+    words(banner.text, W / 2 + slide, y - (banner.sub ? 13 : 0), 32, '#fff');
+    if (banner.sub) words(banner.sub, W / 2 - slide, y + 20, 16, '#fff', 'center', 600);
+    cx.globalAlpha = 1;
+  }
 }
 
-function preview() {
-  const by = {};
-  for (const e of Core.wave(s.w)) (by[e.col] = by[e.col] || {})[e.k] = (by[e.col][e.k] || 0) + 1;
-  for (const c in by) {
-    Object.keys(by[c]).sort((a, b) => (b === 'boss') - (a === 'boss')).forEach((k, i) => {
-      const y = L.top + 22 + i * 32, x = laneX(+c);
-      enemy(cx, k, x - (k === 'boss' ? 0 : 10), y, k === 'boss' ? 11 : 10);
-      if (k !== 'boss') words(by[c][k], x + 14, y, 15);
-    });
+let seen = { w: -1 };
+function preview(leave) {
+  if (seen.w !== s.w) {
+    const by = {};
+    for (const e of Core.wave(s.w)) (by[e.col] = by[e.col] || {})[e.k] = (by[e.col][e.k] || 0) + 1;
+    seen = { w: s.w, at: real, cols: Object.entries(by).map(([c, ks]) => [+c, Object.keys(ks).sort((a, b) => (b === 'boss') - (a === 'boss')).map(k => [k, ks[k]])]) };
   }
+  for (const [c, list] of seen.cols) list.forEach(([k, count], i) => {
+    const q = calm ? 1 : outBack((real - seen.at - c * 0.05 - i * 0.07) * 3.6);
+    if (q <= 0) return;
+    const y = L.top + 22 + i * 32 - (1 - q) * 18 - leave * 20 + (calm ? 0 : Math.sin(real * 2.4 + c + i) * 1.2), x = laneX(c);
+    cx.globalAlpha = 1 - leave;
+    enemy(cx, k, x - (k === 'boss' ? 0 : 10), y, (k === 'boss' ? 11 : 10) * q);
+    if (k !== 'boss') words(count, x + 14, y, 15 * q);
+    cx.globalAlpha = 1;
+  });
 }
 
 function drawBattle() {
-  for (const b of beams) { cx.globalAlpha = b.t * 0.7; cx.fillStyle = FILL.dia; cx.fillRect(b.x - 5 * b.t - 1, L.top, 10 * b.t + 2, b.y - L.top); }
+  for (const b of beams) {
+    cx.globalAlpha = b.t * 0.3; cx.fillStyle = FILL.dia; cx.fillRect(b.x - 11 * b.t, L.top, 22 * b.t, b.y - L.top);
+    cx.globalAlpha = b.t; cx.fillRect(b.x - 4 * b.t, L.top, 8 * b.t, b.y - L.top);
+    cx.fillStyle = '#fff'; cx.fillRect(b.x - 1.5 * b.t, L.top, 3 * b.t, b.y - L.top);
+  }
+  cx.globalAlpha = 1;
+  for (const c of corpses) {
+    const q = 1 - c.t; cx.globalAlpha = c.t;
+    cx.save(); cx.translate(c.x, c.y); cx.scale(1 + q * 0.7, Math.max(0.05, 1 - q * 0.8)); enemy(cx, c.k, 0, 0, c.r, true); cx.restore();
+  }
   cx.globalAlpha = 1;
   for (const e of battle.en) {
     if (e.p <= 0) continue;
-    const x = L.bx + e.x * L.p + L.s / 2, y = foeY(e.p), r = e.k === 'boss' ? 17 : 12;
-    if (e.slowT > 0) { cx.fillStyle = 'rgba(47,123,239,.28)'; cx.beginPath(); cx.arc(x, y, r * 1.75, 0, TAU); cx.fill(); }
-    enemy(cx, e.k, x, y, r, e.flash > 0.05);
-    if (e.hp < e.max && e.k !== 'swarm') { const w = e.k === 'boss' ? 50 : 26; box(x - w / 2, y - r * 1.75 - 4, w, 4, 2, '#B9C5D6'); box(x - w / 2, y - r * 1.75 - 4, w * clamp(e.hp / e.max, 0, 1), 4, 2, '#F0503C'); }
+    const boss = e.k === 'boss', x = foeX(e), y = foeY(e.p), r = boss ? 17 : 12, h = e.sq || 0;
+    const born = calm ? 1 : Math.max(0.05, outBack((e.age || 0) * 4)), walk = calm ? 0 : Math.sin(real * (boss ? 5 : 9) * e.spd * 9 + e.col) * 0.05;
+    if (e.ice > 0.01) { cx.fillStyle = `rgba(47,123,239,${0.28 * e.ice})`; cx.beginPath(); cx.arc(x, y, r * (1.3 + e.ice * 0.45), 0, TAU); cx.fill(); }
+    cx.save(); cx.translate(x, y - h * 4); cx.rotate(clamp((e.col - e.x) * 0.35, -0.35, 0.35)); cx.scale(born * (1 + h * 0.28 - walk), born * (1 - h * 0.22 + walk));
+    enemy(cx, e.k, 0, 0, r, h > 0.45); cx.restore();
+    if (e.hp < e.max && e.k !== 'swarm') {
+      const w = boss ? 50 : 26, by = y - r * 1.75 - 4;
+      box(x - w / 2, by, w, 4, 2, '#B9C5D6'); box(x - w / 2, by, w * clamp(e.lag, 0, 1), 4, 2, '#F9A99D'); box(x - w / 2, by, w * clamp(e.hp / e.max, 0, 1), 4, 2, '#F0503C');
+    }
   }
   for (const h of battle.shots) {
-    const a = cellAt(h.i), q = clamp(h.age / h.life, 0, 1), tx = L.bx + h.e.x * L.p + L.s / 2, ty = foeY(h.e.p);
-    const x = a.x + (tx - a.x) * q, y = a.y + (ty - a.y) * q - (h.t === 'circ' ? Math.sin(q * Math.PI) * 24 : 0);
-    cx.fillStyle = FILL[h.t]; cx.beginPath(); cx.arc(x, y, h.t === 'circ' ? 7 : 4.5, 0, TAU); cx.fill();
+    const a = cellAt(h.i), tx = foeX(h.e), ty = foeY(h.e.p), big = h.t === 'circ';
+    const spot = q => [a.x + (tx - a.x) * q, a.y - L.s * 0.25 + (ty - a.y + L.s * 0.25) * q - (big ? Math.sin(q * Math.PI) * 34 : 0)];
+    const q = clamp(h.age / h.life, 0, 1), [x, y] = spot(q);
+    cx.strokeStyle = cx.fillStyle = FILL[h.t]; cx.lineCap = 'round';
+    for (let i = 3; i > 0; i--) { const [u, v] = spot(Math.max(0, q - i * 0.07)), [u2, v2] = spot(Math.max(0, q - (i - 1) * 0.07)); cx.globalAlpha = 0.5 - i * 0.12; cx.lineWidth = (big ? 12 : 8) - i * 2; cx.beginPath(); cx.moveTo(u, v); cx.lineTo(u2, v2); cx.stroke(); }
+    cx.globalAlpha = 1; cx.lineCap = 'butt';
+    cx.beginPath(); cx.arc(x, y, big ? 8 : 5, 0, TAU); cx.fill();
   }
 }
 
 function shop(held) {
-  if (held && held.src.cell !== undefined) {
-    const over = held.y > L.shopY;
-    box(12, L.shopY, W - 24, L.shopH, 16, over ? INK : '#C9D3E1');
-    return words(`Drop here to sell for ${fmt(Core.sellValue(held.piece))}`, W / 2, L.shopY + L.shopH / 2, 17, over ? '#fff' : INK);
+  const mid = L.shopY + L.shopH / 2, sell = held && held.src.cell !== undefined;
+  if (shopOut > 0.01) {
+    cx.globalAlpha = shopOut;
+    words(`Wave earnings ${fmt(battle ? battle.earned : 0)}`, W / 2, mid + (1 - shopOut) * 20, 18, SOFT);
+    cx.globalAlpha = 1;
   }
-  if (battle) return words(`Wave earnings ${fmt(battle.earned)}`, W / 2, L.shopY + L.shopH / 2, 18, SOFT);
   const w = cardW();
   s.offers.forEach((o, i) => {
-    const x = cardX(i), can = s.energy >= Core.cost(o.l), sel = picked && picked.offer === i;
-    box(x, L.shopY, w, L.shopH, 16, '#fff');
-    if (sel) { cx.lineWidth = 3; cx.strokeStyle = INK; cx.beginPath(); cx.roundRect(x + 1.5, L.shopY + 1.5, w - 3, L.shopH - 3, 15); cx.stroke(); }
-    if (held && held.src.offer === i) return;
-    cx.globalAlpha = can ? 1 : 0.35;
-    piece(cx, o, x + w / 2, L.shopY + 34, 19);
-    cx.globalAlpha = 1;
-    words(fmt(Core.cost(o.l)), x + w / 2, L.shopY + 72, 16, can ? INK : SOFT);
+    let c = cards[i];
+    if (!c || c.o !== o) c = cards[i] = { o, at: real + (cards.fresh ? i * 0.07 : 0.05), up: 0 };
+    const q = calm ? 1 : (real - c.at) * 3.4, k = outBack(q); if (q <= 0) return;
+    const can = s.energy >= Core.cost(o.l), sel = picked && picked.offer === i, gone = held && held.src.offer === i;
+    c.up += ((sel ? 1 : 0) - c.up) * 0.25;
+    const x = cardX(i) + w / 2, y = mid + (1 - k) * 70 + shopOut * (L.shopH + 40 + i * 14) - c.up * 8;
+    cx.save(); cx.globalAlpha = clamp(q * 2, 0, 1) * (1 - Math.max(shopOut, sellT) ); cx.translate(x, y); cx.rotate((1 - k) * 0.12 * (i % 2 ? 1 : -1)); cx.scale(0.9 + k * 0.1, 0.9 + k * 0.1);
+    box(-w / 2, -L.shopH / 2, w, L.shopH, 16, '#fff');
+    if (sel) { cx.lineWidth = 3; cx.strokeStyle = INK; cx.beginPath(); cx.roundRect(-w / 2 + 1.5, -L.shopH / 2 + 1.5, w - 3, L.shopH - 3, 15); cx.stroke(); }
+    const base = cx.globalAlpha;
+    if (!gone) { cx.globalAlpha = base * (can ? 1 : 0.35); pose(o, 0, -10, 19, { sx: 1 + c.up * 0.12, rot: calm ? 0 : Math.sin(real * 8) * 0.06 * c.up }); }
+    cx.globalAlpha = base; words(fmt(Core.cost(o.l)), 0, 28, 16, can ? INK : SOFT);
+    cx.restore();
   });
+  cards.length = s.offers.length; cards.fresh = false;
+  if (sellT > 0.01) {
+    const over = sell && held.y > L.shopY, g = over ? 4 : 0;
+    cx.globalAlpha = sellT; box(12 - g, L.shopY - g, W - 24 + g * 2, L.shopH + g * 2, 16, over ? INK : '#C9D3E1');
+    if (sell) words(`Drop here to sell for ${fmt(Core.sellValue(held.piece))}`, W / 2, mid, 17, over ? '#fff' : INK);
+    cx.globalAlpha = 1;
+  }
 }
 
 /* ---------- effects ---------- */
-function burst(x, y, c, n) {
+const later = (t, f) => timers.push({ t, f });
+function burst(x, y, c, n, force = 1) {
   if (calm) n = Math.ceil(n / 3);
-  for (let i = 0; i < n && parts.length < 260; i++) { const a = Math.random() * TAU, v = 40 + Math.random() * 150; parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 2 + Math.random() * 4, t: 1, c }); }
+  for (let i = 0; i < n && parts.length < 240; i++) { const a = Math.random() * TAU, v = (40 + Math.random() * 170) * force; parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 2 + Math.random() * 4, t: 1, c, g: 0 }); }
 }
+function shards(x, y, n, force, colours) {
+  if (calm) n = Math.ceil(n / 4);
+  for (let i = 0; i < n && parts.length < 300; i++) {
+    const a = Math.random() * TAU, v = (60 + Math.random() * 190) * force;
+    parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 70 * force, r: 3 + Math.random() * 4, t: 1.1 + Math.random() * 0.4, c: colours[i % colours.length], n: 3 + i % 2, a, va: (Math.random() - 0.5) * 16, g: 520 });
+  }
+}
+// Money travels to its counter, so you always see where a reward went.
+function fly(x, y, n, shard) {
+  if (calm) return;
+  const b = cv.getBoundingClientRect(), r = $(shard ? 'shards' : 'energy').getBoundingClientRect();
+  const tx = (r.left - b.left) / L.css + 12, ty = (r.top - b.top + r.height / 2) / L.css;
+  for (let i = 0; i < n && coins.length < 50; i++) coins.push({ x, y, tx, ty, mx: x + (Math.random() - 0.5) * 150, my: y + 20 + Math.random() * 50, age: -i * 0.05, life: 0.5 + Math.random() * 0.15, shard });
+}
+let lastBump = 0;
+function bump(id) {
+  if (calm || real - lastBump < 0.09) return; lastBump = real;
+  $(id).animate([{ transform: 'scale(1)' }, { transform: 'scale(1.2)' }, { transform: 'scale(1)' }], { duration: 200, easing: 'ease-out' });
+}
+const say = (text, sub, c, life = 1.15) => { banner = { text, sub, c, age: 0, life }; };
+const kicked = (i, v) => { vis[i].vq += v; };
+
 function events() {
   for (const v of battle.ev) {
-    const x = v.e && L.bx + v.e.x * L.p + L.s / 2, y = v.e && foeY(v.e.p);
+    const x = v.e && foeX(v.e), y = v.e && foeY(v.e.p);
     if (v.k === 'fire') {
-      kick[v.i] = 1;
+      vis[v.i].vy += v.t === 'circ' ? 110 : 55; kicked(v.i, v.t === 'circ' ? 4.5 : 2.2);
       if (v.t === 'dia') { const a = cellAt(v.i); beams.push({ x: a.x, y: a.y - L.s * 0.3, t: 1 }); }
-      if (time - lastShot > 0.07) { lastShot = time; if (v.t === 'tri') tone(520, 0.05, 'triangle', 0.035, 380); else if (v.t === 'circ') tone(170, 0.12, 'sine', 0.07, 90); else tone(880, 0.09, 'sine', 0.025, 1200); }
-    } else if (v.k === 'blast') rings.push({ x: L.bx + v.x * L.p + L.s / 2, y: foeY(v.p), r: L.p, t: 1, c: FILL.circ });
-    else if (v.k === 'hit' && v.crit) labels.push({ x, y: y - 14, s: 'x3', t: 0.8, c: FILL.tri });
-    else if (v.k === 'kill') { burst(x, y, INK, v.e.k === 'boss' ? 50 : 7); if (v.e.k === 'boss') { shake = 12; tone(120, 0.5, 'sawtooth', 0.12, 45); } else tone(300, 0.07, 'triangle', 0.05, 520); }
-    else if (v.k === 'leak') { shake = 9; burst(x, L.wall, FILL.tri, 14); labels.push({ x, y: L.wall - 20, s: v.e.k === 'boss' ? 'Breach!' : `-${v.e.leak}`, t: 1, c: '#C7311F' }); tone(140, 0.25, 'sawtooth', 0.1, 70); buzz(40); }
+      if (real - lastShot > 0.07) { lastShot = real; if (v.t === 'tri') tone(520, 0.05, 'triangle', 0.035, 380); else if (v.t === 'circ') tone(170, 0.12, 'sine', 0.07, 90); else tone(880, 0.09, 'sine', 0.025, 1200); }
+    } else if (v.k === 'blast') { const bx = L.bx + v.x * L.p + L.s / 2; rings.push({ x: bx, y: foeY(v.p), r: L.p * 1.1, t: 1, c: FILL.circ, w: 8 }); burst(bx, foeY(v.p), FILL.circ, 5); }
+    else if (v.k === 'hit') { v.e.sq = 1; if (v.crit) labels.push({ x, y: y - 14, s: 'x3', t: 0.8, c: FILL.tri, z: 20 }); }
+    else if (v.k === 'kill') {
+      const boss = v.e.k === 'boss';
+      streak = real - lastKill < 1.3 ? streak + 1 : 1; lastKill = real;
+      streakPop.n = streak; streakPop.t = 1.4; streakPop.b = 1;
+      corpses.push({ k: v.e.k, x, y, r: boss ? 17 : 12, t: 1 });
+      shards(x, y, boss ? 60 : 5, boss ? 2 : 0.8, boss ? [INK, ...Object.values(FILL)] : [INK]);
+      rings.push({ x, y, r: boss ? 170 : 24, t: 1, c: INK, w: boss ? 12 : 4 });
+      if (v.gain) fly(x, y, boss ? 14 : v.e.k === 'tank' ? 3 : 1);
+      for (let i = 0; i < Core.rowsOf(s) * COLS; i++) if (s.board[i] && s.board[i].t === 'sq') kicked(i, 2.5);
+      if (boss) { shake = 13; slow = 1; tone(120, 0.6, 'sawtooth', 0.12, 45); buzz([30, 40, 60]); }
+      else { const f = 262 * 2 ** (CHIME[Math.min(streak - 1, CHIME.length - 1)] / 12); tone(f, 0.1, 'triangle', 0.06, f * 1.02); }
+    } else if (v.k === 'leak') {
+      shake = Math.max(shake, 9); wall.hit = 1; burst(x, L.wall, FILL.tri, 16, 1.2); rings.push({ x, y: L.wall, r: 60, t: 1, c: FILL.tri, w: 7 });
+      labels.push({ x, y: L.wall - 20, s: v.e.k === 'boss' ? 'Breach!' : `-${v.e.leak}`, t: 1, c: '#C7311F', z: 22 }); tone(140, 0.25, 'sawtooth', 0.1, 70); buzz(40);
+      for (let c = 0; c < COLS; c++) vis[c].vy += 130 / (1 + Math.abs(c - v.e.x));
+    }
   }
   battle.ev.length = 0;
 }
-function tick(dt) {
-  time += dt; shake = Math.max(0, shake - dt * 35);
-  for (let i = 0; i < pop.length; i++) { pop[i] = Math.max(0, pop[i] - dt * 4); kick[i] = Math.max(0, kick[i] - dt * 9); }
-  for (const p of parts) { p.t -= dt * 2; p.x += p.vx * dt; p.y += p.vy * dt; }
-  for (const b of beams) b.t -= dt * 5;
-  for (const r of rings) r.t -= dt * 3.5;
-  for (const l of labels) { l.t -= dt * 1.2; l.y -= dt * 28; }
-  const alive = q => q.t > 0;
-  parts = parts.filter(alive); beams = beams.filter(alive); rings = rings.filter(alive); labels = labels.filter(alive);
-  if (battle && $('modal').hidden) {
-    const n = Math.max(1, Math.ceil(dt * speed * 60));
-    for (let i = 0; i < n && !battle.over; i++) Core.step(s, battle, dt * speed / n);
-    events();
-    $('energy').textContent = fmt(s.energy);
-    if (battle.over) endBattle();
+
+function spring(v, a, b, to, k, d, dt) { v[b] += ((to - v[a]) * k - v[b] * d) * dt; v[a] += v[b] * dt; }
+function motion(dt) {
+  const held = drag && drag.moved ? drag : null, n = Core.rowsOf(s) * COLS, steps = Math.max(1, Math.ceil(dt / 0.009));
+  for (let i = 0; i < n; i++) {
+    const v = vis[i], at = cellAt(i);
+    if (v.s < 0) { v.x = at.x; v.y = at.y; v.s = 1; }
+    for (let j = 0; j < steps; j++) {
+      const h = dt / steps;
+      spring(v, 'x', 'vx', at.x, 430, 29, h); spring(v, 'y', 'vy', at.y, 430, 29, h);
+      spring(v, 's', 'vs', 1, 380, 17, h); spring(v, 'q', 'vq', 0, 420, 15, h);
+    }
+    v.f = Math.max(0, v.f - dt * 5);
+    cellGlow[i] = ease(cellGlow[i], held && cellFrom(held.x, held.y) === i ? 1 : 0, 22, dt);
   }
+  if (held) {
+    const px = held.rx; held.rx = ease(held.rx, held.x, 34, dt); held.ry = ease(held.ry, held.y - held.lift, 34, dt);
+    held.tilt = ease(held.tilt, calm ? 0 : clamp((held.rx - px) / Math.max(dt, 0.004) * 0.0009, -0.38, 0.38), 14, dt);
+    spring(held, 'z', 'vz', 1.22, 420, 22, Math.min(dt, 0.02));
+  }
+  const src = held ? held.src : picked, p = src && pieceOf(src), aim = held && cellFrom(held.x, held.y) >= 0 ? cellFrom(held.x, held.y) : src && src.cell !== undefined ? src.cell : -1;
+  const reach = !p ? -1 : p.t === 'circ' ? 1 : p.t === 'tri' || p.t === 'dia' ? 0 : -1;
+  for (let c = 0; c < COLS; c++) {
+    const on = !battle && aim >= 0 && Math.abs(c - aim % COLS) <= reach;
+    if (on) glow[c].c = FILL[p.t]; glow[c].a = ease(glow[c].a, on ? 0.24 : 0, 14, dt);
+  }
+  shopOut = ease(shopOut, battle ? 1 : 0, 11, dt); sellT = ease(sellT, held && held.src.cell !== undefined ? 1 : 0, 18, dt);
+  // A lost wave refills the wall in the rules at once; show it empty until the result appears.
+  const hp = battle && battle.over && !battle.over.win ? 0 : clamp(s.hp / Core.maxHp(s), 0, 1);
+  wall.now = ease(wall.now, hp, 16, dt); wall.lag = Math.max(wall.now, ease(wall.lag, hp, 3.5, dt)); wall.hit = Math.max(0, wall.hit - dt * 4);
+  if (Math.abs(s.energy - money) < 1 || calm) money = s.energy; else money = ease(money, s.energy, 9, dt);
+  const text = fmt(money + 0.001); if (text !== moneyText) $('energy').textContent = moneyText = text;
+}
+
+function tick(dt) {
+  real += dt;
+  shake *= Math.exp(-7 * dt); slow = Math.max(0, slow - dt * 1.1);
+  streakPop.t -= dt * 1.3; streakPop.b = ease(streakPop.b, 0, 12, dt);
+  const due = timers.filter(q => (q.t -= dt) <= 0); timers = timers.filter(q => q.t > 0); for (const q of due) q.f();
+  for (const p of parts) { p.t -= dt * 1.9; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.n) p.a += p.va * dt; else { const d = Math.exp(-3.2 * dt); p.vx *= d; p.vy *= d; } }
+  for (const b of beams) b.t -= dt * 5;
+  for (const r of rings) r.t -= dt * 2.8;
+  for (const c of corpses) c.t -= dt * 5.5;
+  for (const l of labels) { l.t -= dt * 1.1; l.y -= dt * 34 * l.t; }
+  for (const g of ghosts) g.age += dt;
+  for (const c of coins) { c.age += dt; if (c.age >= c.life) bump(c.shard ? 'shards' : 'energy'); }
+  if (banner && (banner.age += dt) > banner.life) banner = null;
+  const alive = q => q.t > 0;
+  parts = parts.filter(alive); beams = beams.filter(alive); rings = rings.filter(alive); labels = labels.filter(alive); corpses = corpses.filter(alive);
+  ghosts = ghosts.filter(g => g.age < g.life); coins = coins.filter(c => c.age < c.life);
+  if (battle && !battle.over && $('modal').hidden) {
+    const go = dt * speed * (slow > 0 && !calm ? 0.25 + 0.75 * (1 - slow) : 1), n = Math.max(1, Math.ceil(go * 60));
+    for (let i = 0; i < n && !battle.over; i++) Core.step(s, battle, go / n);
+    for (const e of battle.en) {
+      e.age = (e.age || 0) + go; e.sq = ease(e.sq || 0, 0, 13, dt); e.ice = ease(e.ice || 0, e.slowT > 0 ? 1 : 0, 10, dt);
+      e.lag = Math.max(e.hp / e.max, ease(e.lag === undefined ? 1 : e.lag, e.hp / e.max, 5, dt));
+    }
+    events();
+    if (battle.over) finale();
+  }
+  motion(dt);
+}
+
+// The result is saved at once; the celebration plays before the next screen appears.
+function finale() {
+  const o = battle.over, mine = battle;
+  store();
+  if (o.win) {
+    for (let i = 0; i < Core.rowsOf(s) * COLS; i++) if (s.board[i]) later((i % COLS) * 0.06 + Math.floor(i / COLS) * 0.04 + 0.1, () => { vis[i].vy -= calm ? 0 : 330; kicked(i, -3); });
+    say(o.boss ? 'Boss down' : 'Wave cleared', `+${fmt(o.earned)} energy${o.shards ? `  +${o.shards} shard${o.shards > 1 ? 's' : ''}` : ''}`, o.boss ? FILL.hex : '#0E7E57', o.boss ? 1.7 : 1.25);
+    (o.boss ? [392, 494, 587, 784, 988] : [392, 494, 587]).forEach((f, i) => tone(f, 0.28, 'triangle', 0.12, f, i * 0.09));
+    if (o.shards) later(0.35, () => fly(W / 2, L.top + L.fh * 0.42, Math.min(o.shards, 12), true));
+    if (o.boss) for (let i = 0; i < 4; i++) later(0.15 + i * 0.2, () => shards(60 + i * 93, L.top + 80 + (i % 2) * 60, 22, 1.4, Object.values(FILL)));
+  } else {
+    shake = 16; say('The wall fell', '', '#B3261E', 1.1); tone(220, 0.6, 'sawtooth', 0.1, 60); buzz([50, 50, 90]);
+    for (let c = 0; c < COLS; c++) shards(laneX(c), L.wall, 8, 1, [INK, '#B9C5D6']);
+    for (let i = 0; i < Core.rowsOf(s) * COLS; i++) { vis[i].vy += 160 + Math.random() * 160; vis[i].vx += (Math.random() - 0.5) * 260; }
+  }
+  later(o.win ? (o.boss ? 1.6 : 0.75) : 1.1, () => { if (battle === mine) endBattle(); });
 }
 
 /* ---------- actions ---------- */
 const pieceOf = src => src.offer !== undefined ? s.offers[src.offer] : s.board[src.cell];
-function tryDrop(src, cell) {
-  const was = pieceOf(src), r = Core.drop(s, src, cell);
+function tryDrop(src, cell, from) {
+  const was = { ...pieceOf(src) }, there = s.board[cell] && { ...s.board[cell] }, best = Math.max(0, ...s.board.map(p => p ? p.l : 0));
+  if (!from) from = src.cell !== undefined ? { x: vis[src.cell].x, y: vis[src.cell].y } : { x: cardX(src.offer) + cardW() / 2, y: L.shopY + 34 };
+  const r = Core.drop(s, src, cell), v = vis[cell];
   picked = null;
-  if (r === 'poor') toast('Not enough energy yet');
-  else if (r === 'full') toast('That spot is taken. Only a matching shape and level can merge there.');
-  else if (r) {
-    const { x, y } = cellAt(cell);
-    if (r === 'merge') {
-      const l = s.board[cell].l;
-      pop[cell] = 1; burst(x, y, FILL[was.t], 18); rings.push({ x, y, r: L.s, t: 1, c: FILL[was.t] });
-      tone(330 * 2 ** (Math.min(l, 14) / 12), 0.16, 'triangle', 0.14); tone(495 * 2 ** (Math.min(l, 14) / 12), 0.24, 'triangle', 0.1, undefined, 0.07); buzz([10, 20, 14]);
-    } else { pop[cell] = 0.5; tone(240, 0.07, 'triangle', 0.1); buzz(8); }
+  if (r === 'poor') { toast('Not enough energy yet'); tone(180, 0.12, 'triangle', 0.08, 140); }
+  else if (r === 'full') { toast('That spot is taken. Only a matching shape and level can merge there.'); kicked(cell, 5); tone(180, 0.12, 'triangle', 0.08, 140); }
+  if (src.cell !== undefined && r !== 'merge' && r !== 'place' && r !== 'swap') Object.assign(vis[src.cell], from);
+  if (r === 'merge') {
+    const { x, y } = cellAt(cell), l = s.board[cell].l, far = Math.hypot(from.x - x, from.y - y);
+    const life = calm ? 0 : Math.min(0.22, 0.07 + far / 1800);
+    v.old = there; ghosts.push({ p: was, x: from.x, y: from.y, tx: x, ty: y, age: 0, life: life || 0.001 });
+    if (src.cell !== undefined) vis[src.cell] = rest();
+    later(life, () => {
+      chain = real - lastMerge < 3 ? chain + 1 : 0; lastMerge = real;
+      const up = Math.min(l + chain * 2, 20), f = 300 * 2 ** (up / 12);
+      v.old = null; v.f = 1; v.s = 0.72; v.vs = calm ? 0 : 13; v.vq = 0;
+      burst(x, y, FILL[was.t], 16, 1.3); shards(x, y, 6, 0.9, [FILL[was.t]]);
+      rings.push({ x, y, r: L.s * 1.15, t: 1, c: FILL[was.t], w: 9 });
+      for (const j of Core.neighbours(cell)) { const a = cellAt(j), d = calm ? 0 : 150; vis[j].vx += Math.sign(a.x - x) * d; vis[j].vy += Math.sign(a.y - y) * d; }
+      if (l > best && l > 2) {
+        labels.push({ x: clamp(x, 95, W - 95), y: y - L.s * 0.75, s: `New best: level ${l}`, t: 1.5, c: INK, z: 20 });
+        shards(x, y, 24, 1.3, Object.values(FILL)); shake = 4; tone(f * 2, 0.4, 'triangle', 0.08, f * 2, 0.16);
+      } else if (chain > 1) labels.push({ x, y: y - L.s * 0.7, s: `Chain x${chain}`, t: 1.1, c: FILL[was.t], z: 19 });
+      tone(f, 0.16, 'triangle', 0.14); tone(f * 1.5, 0.26, 'triangle', 0.1, undefined, 0.06); buzz([10, 20, 14]);
+    });
     store();
+  } else if (r) {
+    if (r === 'place' || r === 'swap') {
+      const old = { x: v.x, y: v.y };
+      vis[cell] = { ...rest(), ...from, s: 1.15 };
+      if (src.cell !== undefined) vis[src.cell] = r === 'swap' ? { ...rest(), ...old, s: 1 } : rest();
+      later(0.09, () => { vis[cell].vq += calm ? 0 : 5; }); tone(240, 0.07, 'triangle', 0.1, 300); buzz(8); store();
+    }
   }
   refresh();
 }
@@ -302,7 +511,7 @@ function tip() {
 }
 function refresh() {
   if (!battle && !s.offers.length) Core.fillOffers(s);
-  $('energy').textContent = fmt(s.energy); $('shards').textContent = fmt(s.shards);
+  $('shards').textContent = fmt(s.shards);
   $('sector').textContent = `Sector ${Core.sectorOf(s.w)}`;
   const at = s.w % Core.WAVES;
   $('pips').innerHTML = Array.from({ length: Core.WAVES }, (_, i) => `<i class="${i < at ? 'done' : i === at ? 'now' : ''}"></i>`).join('');
@@ -320,20 +529,18 @@ function fight() {
   wake();
   if (battle) { speed = speed === 1 ? 2.5 : 1; return refresh(); }
   if (!s.board.some(p => p && Core.TYPES[p.t].dmg)) return toast('Put at least one attacking shape on the board first');
-  store(); picked = drag = null; battle = Core.startBattle(s);
+  store(); picked = drag = null; battle = Core.startBattle(s); streak = 0;
+  say(s.w % Core.WAVES === Core.WAVES - 1 ? 'Boss wave' : `Wave ${s.w % Core.WAVES + 1}`, '', INK, 0.85);
   tone(260, 0.15, 'triangle', 0.12, 390); refresh();
 }
 function endBattle() {
   const o = battle.over; battle = null;
-  Core.reroll(s, Math.random, true);
+  Core.reroll(s, Math.random, true); cards.fresh = true;
   if (o.unlock) s.offers[0].t = o.unlock;
   store(); refresh();
   if (o.win) {
-    [392, 494, 587].forEach((f, i) => tone(f, 0.25, 'triangle', 0.12, f, i * 0.09));
-    if (o.boss) return bossDown(o);
-    toast(`Wave cleared. +${fmt(o.earned)} energy${o.shards ? `, +${o.shards} shard` : ''}`);
+    if (o.boss) bossDown(o);
   } else {
-    tone(220, 0.5, 'triangle', 0.12, 110);
     const back = o.from - s.w;
     show(`<h2>The wall fell</h2><p>You kept every shape and earned ${fmt(o.earned)} energy. ${back ? `You fall back ${back} wave${back > 1 ? 's' : ''}.` : 'Try this wave again.'}</p>
       <p>Each wave always sends the same enemies down the same columns, so move your shapes to meet them.</p>
@@ -380,7 +587,7 @@ const DO = {
   close, upgrades, guide,
   sound() { s.sound = !s.sound; wake(); store(); menu(); },
   wipe() { show('<h2>Start over?</h2><p>This erases your board, shards and upgrades for good.</p><div class="stack"><button class="primary" data-do="close">Keep my progress</button><button data-do="wipeYes">Erase everything</button></div>'); },
-  wipeYes() { const on = s.sound; battle = picked = drag = null; s = Core.newGame(); s.sound = on; store(); layout(); close(); },
+  wipeYes() { const on = s.sound; battle = picked = drag = banner = null; timers = []; ghosts = []; vis.forEach((_, i) => { vis[i] = rest(); }); cards.length = 0; s = Core.newGame(); s.sound = on; store(); layout(); close(); },
   async install() {
     if (!installEvt) return toast('Tap Share, then Add to Home Screen');
     installEvt.prompt(); await installEvt.userChoice; installEvt = null; menu();
@@ -405,7 +612,7 @@ cv.addEventListener('pointerdown', e => {
   const src = cell >= 0 && s.board[cell] ? { cell } : off >= 0 ? { offer: off } : null;
   if (picked && cell >= 0 && picked.cell !== cell) return tryDrop(picked, cell);
   if (!src) { picked = null; return refresh(); }
-  drag = { id: e.pointerId, src, piece: pieceOf(src), x, y, x0: x, y0: y, moved: false, lift: e.pointerType === 'mouse' ? 0 : 26 };
+  drag = { id: e.pointerId, src, piece: pieceOf(src), x, y, x0: x, y0: y, rx: x, ry: y, tilt: 0, z: 1, vz: 0, moved: false, lift: e.pointerType === 'mouse' ? 0 : 26 };
   try { cv.setPointerCapture(e.pointerId); } catch { /* pointer already gone */ }
 });
 cv.addEventListener('pointermove', e => {
@@ -422,16 +629,17 @@ cv.addEventListener('pointerup', e => {
     return refresh();
   }
   const cell = cellFrom(d.x, d.y);
-  if (cell >= 0) tryDrop(d.src, cell);
-  else if (d.src.cell !== undefined && d.y > L.shopY) { const v = Core.sell(s, d.src.cell); toast(`Sold for ${fmt(v)} energy`); tone(400, 0.12, 'triangle', 0.1, 250); store(); refresh(); }
-  else refresh();
+  const from = { x: d.rx, y: d.ry };
+  if (cell >= 0 && cell !== d.src.cell) tryDrop(d.src, cell, from);
+  else if (d.src.cell !== undefined && d.y > L.shopY) { const v = Core.sell(s, d.src.cell); vis[d.src.cell] = rest(); burst(d.rx, d.ry, FILL[d.piece.t], 14); fly(d.rx, d.ry, 6); toast(`Sold for ${fmt(v)} energy`); tone(400, 0.12, 'triangle', 0.1, 250); store(); refresh(); }
+  else { if (d.src.cell !== undefined) Object.assign(vis[d.src.cell], from); refresh(); }
 });
-cv.addEventListener('pointercancel', () => { drag = null; refresh(); });
+cv.addEventListener('pointercancel', () => { if (drag && drag.src.cell !== undefined && drag.moved) Object.assign(vis[drag.src.cell], { x: drag.rx, y: drag.ry }); drag = null; refresh(); });
 
 $('fightBtn').onclick = fight;
 $('upBtn').onclick = () => { picked = null; upgrades(); };
 $('menuBtn').onclick = menu;
-$('rerollBtn').onclick = () => { wake(); picked = null; if (Core.reroll(s)) { tone(300, 0.1, 'triangle', 0.1, 450); store(); refresh(); } };
+$('rerollBtn').onclick = () => { wake(); picked = null; if (Core.reroll(s)) { cards.fresh = true; tone(300, 0.1, 'triangle', 0.1, 450); store(); refresh(); } };
 
 /* ---------- away earnings, install, offline ---------- */
 function welcome() {
@@ -450,7 +658,7 @@ if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catc
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 /* ---------- go ---------- */
-load(); layout(); welcome();
+load(); layout(); money = s.energy; cards.fresh = true; welcome();
 new ResizeObserver(layout).observe($('bottom'));
 new ResizeObserver(layout).observe($('stage'));
 let last = 0;

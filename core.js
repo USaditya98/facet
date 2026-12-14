@@ -169,7 +169,7 @@ const Core = (() => {
   }
   function foe(b, q, p = 0, worth, x) {
     const E = ENEMIES[q.k], hp = (q.hp || E.hp) * b.base;
-    return { k: q.k, col: q.col, x: x === undefined ? q.col : x, p, hp, max: hp, spd: E.spd / 9, leak: E.leak, armor: E.armor ? b.base * 0.14 : 0,
+    return { k: q.k, col: q.col, x: x === undefined ? q.col : x, p, hp, max: hp, spd: E.spd / 9, leak: Math.round(E.leak * (1 + (sectorOf(b.w) - 1) * 0.3)), armor: E.armor ? b.base * 0.14 : 0,
       worth: worth === undefined ? (q.hp || E.hp) : worth, slow: 0, slowT: 0, flash: 0, dead: false, hop: 3.5 };
   }
   const front = (b, ok) => b.en.reduce((m, e) => !e.dead && e.p > 0.02 && ok(e) && (!m || e.p > m.p) ? e : m, null);
