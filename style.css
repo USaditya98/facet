@@ -31,7 +31,7 @@ button:disabled{opacity:.5;cursor:default}
 button:focus-visible{outline:3px solid #2F7BEF;outline-offset:2px}
 button small{display:block;font-size:13px;color:var(--soft)}
 button.primary{background:var(--ink);color:var(--on);font-size:20px;font-weight:800}
-footer{position:absolute;inset:auto 0 0;display:grid;grid-template-columns:60px 1fr 84px;gap:8px;padding:4px 10px calc(env(safe-area-inset-bottom) + 10px)}
+footer{position:absolute;inset:auto 0 0;display:flex;gap:8px;padding:4px 10px calc(env(safe-area-inset-bottom) + 10px)}
 footer button{min-height:48px}
 #upBtn,#rerollBtn{display:flex;align-items:center;justify-content:center;gap:5px;padding:6px}
 #upBtn svg,#rerollBtn svg{width:26px;height:26px;flex:none;fill:none;stroke:currentColor;stroke-width:2.8;stroke-linecap:round;stroke-linejoin:round}
@@ -42,7 +42,10 @@ footer button{min-height:48px}
 #leaveBtn{display:none}
 .ch #leaveBtn{display:block}
 .ch #upBtn,.ch #rerollBtn,.ch .stat{display:none}
-.ch footer{grid-template-columns:1fr 2.4fr}
+#upBtn{flex:0 0 60px}
+#rerollBtn{flex:0 0 84px}
+#fightBtn{flex:1}
+#leaveBtn{flex:0 0 96px}
 .ch .where{grid-column:1/4;justify-content:flex-start}
 .card canvas.mini{position:static;display:block;width:100%;max-width:290px;height:auto;margin:14px auto 0}
 .card p.link{word-break:break-all;user-select:all;-webkit-user-select:all}
@@ -152,3 +155,13 @@ header,footer{transition:opacity .25s}
 .steps u{width:9px;height:9px;border-radius:50%;background:var(--mute);text-decoration:none}
 .steps u.on{background:var(--ink)}
 .steps u.now{background:none;box-shadow:inset 0 0 0 2.5px var(--ink)}
+#hand{position:absolute;left:0;top:0;width:44px;height:51px;opacity:0;pointer-events:none;transform-origin:30% 10%;filter:drop-shadow(0 3px 5px rgba(12,16,26,.35))}
+#hand path{fill:#fff;stroke:#1B2236;stroke-width:1.7;stroke-linejoin:round}
+#coach{position:absolute;bottom:calc(env(safe-area-inset-bottom) + 70px);max-width:235px;min-height:0;background:var(--ink);color:var(--on);font-size:15px;line-height:1.35;text-align:left;padding:11px 15px;border-radius:14px;animation:deal .4s cubic-bezier(.25,1.4,.45,1)}
+#coach::after{content:"";position:absolute;bottom:-7px;width:16px;height:16px;background:inherit;transform:rotate(45deg);border-radius:3px}
+#coach.left{left:10px}
+#coach.left::after{left:22px}
+#coach.right{right:10px}
+#coach.right::after{right:34px}
+.scene #coach{visibility:hidden}
+#upBtn:not([hidden]),#rerollBtn:not([hidden]){animation:deal .4s cubic-bezier(.25,1.4,.45,1)}

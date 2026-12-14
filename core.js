@@ -1,7 +1,7 @@
 'use strict';
 /* Game rules only: no drawing, no DOM. Shared by the app and tools/simulate.js. */
 const Core = (() => {
-  const VERSION = '1.9'; // set by tools/release.js; must match ui.js
+  const VERSION = '2.0'; // set by tools/release.js; must match ui.js
   const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 40, EVOLVE = 5, STAGES = 4;
 
   const TYPES = {
@@ -145,7 +145,7 @@ const Core = (() => {
   /* ---------- numbers ---------- */
   const sectorOf = w => Math.floor(w / WAVES) + 1;
   const hpBase = w => 30 * 1.265 ** w;
-  const waveReward = w => 24 * 1.13 ** w;
+  const waveReward = w => 24 * 1.13 ** w * (w < 6 ? 1.5 : 1);
   const power = l => 2.15 ** (l - 1);
   const cost = l => 10 * 2 ** (l - 1);
   const rowsOf = s => { if (s.v !== 2) throw Error('This save needs upgradeSave first'); return 3 + s.up.rows; };
@@ -156,7 +156,7 @@ const Core = (() => {
   function newGame() {
     const s = {
       v: 2, w: 0, top: 0, hp: 10, energy: 45, shards: 0, board: Array(COLS * MAX_ROWS).fill(null),
-      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, merges: 0, medals: {}, stats: { best: 1, evolved: 0, kills: 0, clean: 0, streak: 0, pure: 0, few: 0, golds: 0, dry: 0, wins: 0, losses: 0, duels: [] }, sound: true, seen: Date.now(),
+      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, taught: [], merges: 0, medals: {}, stats: { best: 1, evolved: 0, kills: 0, clean: 0, streak: 0, pure: 0, few: 0, golds: 0, dry: 0, wins: 0, losses: 0, duels: [] }, sound: true, seen: Date.now(),
     };
     s.offers = [{ t: 'tri', l: 1 }, { t: 'tri', l: 1 }, { t: 'circ', l: 1 }];
     return s;
@@ -295,7 +295,7 @@ const Core = (() => {
   function wave(w) {
     const r = mulberry(w * 7919 + 17), boss = w % WAVES === WAVES - 1;
     const list = [];
-    let budget = (6.5 + Math.min(16, w * 0.45)) * (boss ? 0.5 : 1);
+    let budget = (6.5 + Math.min(16, w * 0.45)) * ([0.6, 0.75, 0.9][w] || 1) * (boss ? 0.5 : 1);
     const total = budget * (boss ? 2 : 1);
     const pool = Object.keys(ENEMIES).filter(k => ENEMIES[k].from <= w);
     // A wave favours one or two enemy kinds and, often, only some columns.
@@ -498,7 +498,7 @@ const Core = (() => {
         if (sectorOf(s.top) > was) b.over.unlock = Object.keys(TYPES).find(t => TYPES[t].sector === was + 1) || null;
       }
       s.w++;
-      if (sectorOf(s.w) !== was) s.hp = maxHp(s);
+      if (sectorOf(s.w) !== was || s.w <= 4) s.hp = maxHp(s);
       else mend();
     } else {
       // A loss costs ground, never pieces.

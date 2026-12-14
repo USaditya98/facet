@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '1.9'; // set by tools/release.js, together with version.json
+const VERSION = '2.0'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -307,6 +307,7 @@ function draw() {
     const x = u * u * c.x + 2 * u * k * c.mx + k * k * c.tx, y = u * u * c.y + 2 * u * k * c.my + k * k * c.ty;
     if (c.shard) { cx.save(); cx.translate(x, y); cx.rotate(q * 6); cx.scale(0.72, 1); poly(cx, 0, 0, 10, 4, 0); cx.restore(); cx.fillStyle = INK; cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke(); } else { cx.fillStyle = FILL.circ; cx.beginPath(); cx.arc(x, y, 4.6 - q * 1.2, 0, TAU); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke(); }
   }
+  if (step && step.ghost && s.offers[step.from]) { cx.globalAlpha = step.ghost.a; pose(s.offers[step.from], step.ghost.x, step.ghost.y, L.z * 0.3, { sx: 1.1 }); cx.globalAlpha = 1; }
   if (held) pose(held.piece, held.rx, held.ry, L.z * 0.3, { rot: held.tilt, sx: held.z, lift: 9 });
   if (evo) drawEvolve();
   if (banner) {
@@ -567,6 +568,7 @@ function tick(dt) {
   }
   document.body.classList.toggle('scene', !!evo); // clears the tips and buttons away while a shape evolves
   if (evo) evolveScene(dt);
+  moveHand(dt);
   motion(dt);
 }
 
@@ -643,20 +645,62 @@ function describe(p, cell) {
   else if (Core.stage(p) < Core.STAGES) n += ` <b>Evolves at level ${(Core.stage(p) + 1) * Core.EVOLVE}.</b>`;
   return `<b>${(F || T).name}, level ${p.l}.</b> ${(F || T).text} ${n}`;
 }
+/* ---------- first steps: a moving hand shows what to do until the first wave is won ---------- */
+function nextStep() {
+  if (!ready || s.top || s.ch || battle || evo || !$('modal').hidden) return null;
+  const on = s.board.map((p, i) => p && i).filter(i => i !== null && i !== false && s.board[i]), load = Array(COLS).fill(0);
+  for (const e of Core.wave(s.w)) load[e.col]++;
+  const free = () => load.map((n, c) => [n, c]).filter(([n, c]) => n && !on.some(i => i % COLS === c)).sort((a, b) => b[0] - a[0]).map(q => q[1])[0];
+  const buy = f => s.offers.findIndex(o => o && s.energy >= Core.cost(o.l) && f(o));
+  if (!on.length) { const i = buy(o => o.t === 'tri'); if (i >= 0) return { from: i, to: free(), say: 'Drag a shape onto the board.' }; }
+  if (on.length && !s.merges) for (const cell of on) { const i = buy(o => Core.same(o, s.board[cell])); if (i >= 0) return { from: i, to: cell, say: 'Now drop its twin on top to make it stronger.' }; }
+  if (on.length === 1 && free() !== undefined) { const i = buy(() => true); if (i >= 0) return { from: i, to: free(), say: 'Enemies come down these columns. Guard another one.' }; }
+  return on.length ? { tap: 'fightBtn', say: 'Ready. Press Fight.' } : null;
+}
+let handT = 0, handKey = '', step = null;
+function moveHand(dt) {
+  step = nextStep(); const hand = $('hand'), key = step ? `${step.tap || step.from}-${step.to}-${step.say}` : '';
+  if (key !== handKey) { handKey = key; handT = 0; refresh(); }
+  if (!step || drag && drag.moved || picked) { hand.style.opacity = 0; handT = 0; return; }
+  handT += dt; const q = handT % 2.1 / 2.1; let x, y, show = 1, press = 0;
+  if (step.tap) {
+    const b = $(step.tap).getBoundingClientRect(), o = cv.getBoundingClientRect();
+    x = (b.left + b.width / 2 - o.left) / L.css; y = (b.top + b.height / 2 - o.top) / L.css; press = Math.max(0, Math.sin(handT * 5)); show = clamp(handT * 4, 0, 1);
+  } else {
+    const a = { x: cardX(step.from) + cardW() * 0.3, y: L.shopY + L.shopH / 2 }, b = cellAt(step.to), k = clamp((q - 0.2) / 0.45, 0, 1), m = k * k * (3 - 2 * k);
+    x = a.x + (b.x - a.x) * m; y = a.y + (b.y - a.y) * m - Math.sin(m * Math.PI) * 14;
+    show = clamp(q / 0.1, 0, 1) * clamp((0.95 - q) / 0.12, 0, 1); press = q > 0.12 && q < 0.72 ? 1 : 0;
+    step.ghost = press && q > 0.18 ? { x, y: y - 4, a: show * 0.6 } : null;
+  }
+  hand.style.opacity = show; hand.style.transform = `translate(${x * L.css - 12}px, ${y * L.css - 4}px) scale(${1 - press * 0.14})`;
+}
+// Buttons stay away until they are useful, then introduce themselves once.
+const LESSONS = [
+  { id: 'reroll', btn: 'rerollBtn', when: () => s.top >= 2, say: 'New: swap the shapes on offer.' },
+  { id: 'up', btn: 'upBtn', when: () => s.top >= 3 || s.up.core + s.up.power > 0, say: 'New: spend shards on lasting upgrades.' },
+];
+function reveal() {
+  let talk = null;
+  for (const q of LESSONS) { const open = s.ch || q.when(); $(q.btn).hidden = !open; if (open && !s.ch && !battle && !talk && s.top < 8 && !(s.taught || []).includes(q.id)) talk = q; }
+  const box = $('coach'); box.hidden = !talk || !$('modal').hidden; if (!talk) return;
+  if (box.dataset.id !== talk.id) later(5, () => { if (box.dataset.id === talk.id) { learnt(talk.id); refresh(); } }); // steps aside by itself
+  box.textContent = talk.say; box.className = talk.btn === 'upBtn' ? 'left' : 'right'; box.dataset.id = talk.id;
+}
+function learnt(id) { if (!(s.taught || []).includes(id)) { s.taught = [...(s.taught || []), id]; store(); } }
+
 function tip() {
+  if (step) return step.say;
   if (battle) return '';
   if (s.ch && !s.ch.waves) return 'Move the shapes however you like, then press Fight. The wall is not repaired between waves.';
   if (s.w % Core.WAVES === Core.WAVES - 1) { const B = Core.BOSSES[Core.bossOf(s.w)]; return `<b>${B.name}.</b> ${B.text}`; }
   if (s.ch) return '';
   if (s.w > 2) {
-    const k = Core.introduces(s.w)[0];
+    const near = !s.stats.evolved && s.board.filter(Boolean).sort((a, b) => b.l - a.l)[0], k = Core.introduces(s.w)[0];
+    if (near && near.l === Core.EVOLVE - 1) return `Your ${Core.TYPES[near.t].name.toLowerCase()} is level ${near.l}. <b>One more merge and it evolves.</b>`;
     return k ? `<b>New enemy: ${Core.ENEMIES[k].name}.</b> ${Core.ENEMIES[k].text}` : '';
   }
-  const on = s.board.filter(Boolean);
-  if (!on.length) return 'Drag a shape from below onto the board. Shapes in a column defend that column.';
-  if (!s.merges && s.energy >= 10) return 'Drop a shape onto a matching one to merge them into a stronger shape.';
-  if (!s.top) return 'Enemies shown above will come down those columns. Line up your shapes, then press Fight.';
-  if (s.top === 1 && s.shards) return 'You earned a shard. Tap the arrow button below to spend shards on boosts that last forever.';
+  if (!s.top) return '';
+  if (s.top === 1) return 'Nice. Keep merging to build stronger shapes. At level 5, a shape evolves.';
   return '';
 }
 function refresh() {
@@ -673,6 +717,7 @@ function refresh() {
   $('rerollBtn').setAttribute('aria-label', `Reroll shapes, ${price ? `${fmt(price)} energy` : 'free'}`);
   if (!battle) $('updateBtn').hidden = !newer; // never appears in the middle of a fight
   if (!battle) noticeMedals();
+  reveal();
   $('upBtn').disabled = $('leaveBtn').disabled = !!battle;
   $('upDot').hidden = !!battle || !Object.entries(Core.UPGRADES).some(([k, u]) => s.up[k] < u.max && s.shards >= u.cost(s.up[k]));
   const p = picked && pieceOf(picked), t = p ? describe(p, picked.cell) : tip();
@@ -685,6 +730,7 @@ function fight() {
   if (battle) { speed = speed === 1 ? 2.5 : 1; return refresh(); }
   if (Core.perksOwed(s)) return choosePerk();
   if (!s.board.some(p => p && Core.TYPES[p.t].dmg)) return toast('Put at least one attacking shape on the board first');
+  if (!$('coach').hidden) learnt($('coach').dataset.id);
   store(); picked = drag = null; battle = Core.startBattle(s, s.ch ? Core.mulberry(s.w * 31 + 7) : Math.random); streak = 0;
   say(s.w % Core.WAVES === Core.WAVES - 1 ? Core.BOSSES[Core.bossOf(s.w)].name : `Wave ${s.w % Core.WAVES + 1}`, '', INK, 0.85);
   tone(260, 0.15, 'triangle', 0.12, 390); refresh();
@@ -820,7 +866,7 @@ function claim(k) {
 }
 // Say so once when something new can be claimed. Whatever was already waiting at start-up only shows the dot.
 function noticeMedals() {
-  const now = Core.readyMedals(s);
+  const now = s.top < 3 ? [] : Core.readyMedals(s);
   $('menuDot').hidden = !now.length;
   if (s.ch || !ready) return;
   const fresh = told && now.filter(k => !told.has(k + Core.medal(s, k).tier));
@@ -1019,7 +1065,7 @@ function menu() {
   if (s.ch) return show(`${bar('Challenge', `You: ${tally(s.ch.waves * 100)}${s.ch.target ? `. Friend: ${tally(s.ch.target)}` : ''}`)}
     <div class="ups">${row('update', 'Start again', `data-duel="${duel.code}"`)}${sound}${row('home', 'Back to my game', 'data-do="leaveDuel"')}</div>`, 'sheet');
   show(`${bar('Facet', `Furthest: ${place(s.top)}`)}<div class="ups">
-    ${row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${row('chart', 'Your stats', 'data-do="statsPage"')}${row('perks', 'Your perks', 'data-do="perkList"', `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${sound}
+    ${s.top < 8 ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Your perks', 'data-do="perkList"', `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${sound}
     ${canInstall() ? row('install', 'Install app', 'data-do="install"') : ''}${newer ? row('update', 'Update now', 'data-do="update"', 'New version') : row('update', 'Check for updates', 'data-do="check"', VERSION)}</div>
     <p class="hint">Saved on this device after every wave.</p>`, 'sheet');
 }
@@ -1091,10 +1137,11 @@ cv.addEventListener('pointerup', e => {
 cv.addEventListener('pointercancel', () => { if (drag && drag.src.cell !== undefined && drag.moved) Object.assign(vis[drag.src.cell], { x: drag.rx, y: drag.ry }); drag = null; refresh(); });
 
 $('fightBtn').onclick = fight;
-$('upBtn').onclick = () => { picked = null; refresh(); upgrades(); };
+$('coach').onclick = () => { learnt($('coach').dataset.id); refresh(); };
+$('upBtn').onclick = () => { picked = null; learnt('up'); refresh(); upgrades(); };
 $('menuBtn').onclick = menu;
 $('leaveBtn').onclick = leaveDuel;
-$('rerollBtn').onclick = () => { wake(); picked = null; if (Core.reroll(s)) { cards.fresh = true; tone(300, 0.1, 'triangle', 0.1, 450); store(); refresh(); } };
+$('rerollBtn').onclick = () => { wake(); picked = null; learnt('reroll'); if (Core.reroll(s)) { cards.fresh = true; tone(300, 0.1, 'triangle', 0.1, 450); store(); refresh(); } };
 
 /* ---------- updates ---------- */
 let newer = false, checked = 0;
