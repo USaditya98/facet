@@ -1,7 +1,7 @@
 'use strict';
 /* Game rules only: no drawing, no DOM. Shared by the app and tools/simulate.js. */
 const Core = (() => {
-  const VERSION = '2.1'; // set by tools/release.js; must match ui.js
+  const VERSION = '2.2'; // set by tools/release.js; must match ui.js
   const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 40, EVOLVE = 10, STAGES = 4;
 
   const TYPES = {
@@ -135,6 +135,14 @@ const Core = (() => {
     s.medals[k] = m.tier + 1; s.shards += m.pay; return m.pay;
   }
 
+  // hp scales enemy health, pay scales the energy they drop. Friend challenges always use normal.
+  const MODES = {
+    relaxed: { name: 'Relaxed', hp: 0.5, pay: 1, text: 'Enemies have half the health. Same rewards.' },
+    normal: { name: 'Normal', hp: 1, pay: 1, text: 'The way Facet is meant to be played.' },
+    hard: { name: 'Hard', hp: 3, pay: 1.2, text: 'Enemies have three times the health and drop 20% more energy. Plan every wave.' },
+  };
+  const modeOf = s => MODES[!s.ch && s.mode] || MODES.normal;
+
   const mulberry = s => () => {
     s = s + 0x6D2B79F5 | 0;
     let t = Math.imul(s ^ s >>> 15, 1 | s);
@@ -156,7 +164,7 @@ const Core = (() => {
   function newGame() {
     const s = {
       v: 2, grid: 2, w: 0, top: 0, hp: 10, energy: 45, shards: 0, board: Array(COLS * MAX_ROWS).fill(null),
-      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, taught: [], merges: 0, medals: {}, stats: { best: 1, evolved: 0, kills: 0, clean: 0, streak: 0, pure: 0, few: 0, golds: 0, dry: 0, wins: 0, losses: 0, duels: [] }, sound: true, seen: Date.now(),
+      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, mode: 'normal', lost: 0, taught: [], merges: 0, medals: {}, stats: { best: 1, evolved: 0, kills: 0, clean: 0, streak: 0, pure: 0, few: 0, golds: 0, dry: 0, wins: 0, losses: 0, duels: [] }, sound: true, seen: Date.now(),
     };
     s.offers = [{ t: 'tri', l: 1 }, { t: 'tri', l: 1 }, { t: 'circ', l: 1 }];
     return s;
@@ -336,9 +344,9 @@ const Core = (() => {
   function startBattle(s, rand = Math.random) {
     const star = rand() < goldChance(s) ? { at: 2 + rand() * 5, dir: rand() < 0.5 ? 1 : -1, p: 0.2 + rand() * 0.25 } : null;
     if (!s.ch) s.stats.dry = star ? 0 : s.stats.dry + 1;
-    const spawn = wave(s.w), base = hpBase(s.w);
+    const spawn = wave(s.w), base = hpBase(s.w) * modeOf(s).hp, pay = waveReward(s.w) * earnMult(s) * modeOf(s).pay;
     const sum = spawn.reduce((a, e) => a + (e.hp || ENEMIES[e.k].hp), 0);
-    return { w: s.w, t: 0, spawn, next: 0, en: [], shots: [], cool: s.board.map(() => rand() * 0.4), jam: s.board.map(() => 0), base, per: waveReward(s.w) * earnMult(s) / sum, total: waveReward(s.w) * earnMult(s), earned: 0, killed: 0, run: 0, last: -9, leaked: false, star, ev: [], over: null, rand };
+    return { w: s.w, t: 0, spawn, next: 0, en: [], shots: [], cool: s.board.map(() => rand() * 0.4), jam: s.board.map(() => 0), base, per: pay / sum, total: pay, earned: 0, killed: 0, run: 0, last: -9, leaked: false, star, ev: [], over: null, rand };
   }
 
   function hurt(s, b, e, d, quiet, o = {}) {
@@ -486,7 +494,7 @@ const Core = (() => {
       if (win) { s.ch.waves++; s.w++; mend(); } else s.ch.part = Math.min(99, Math.floor(100 * b.earned / b.total));
       return;
     }
-    s.rolled = false; s.stats[win ? 'wins' : 'losses']++;
+    s.rolled = false; s.stats[win ? 'wins' : 'losses']++; s.lost = win ? 0 : (s.lost || 0) + 1;
     b.over = { win, shards: 0, earned: b.earned, unlock: null, boss: s.w % WAVES === WAVES - 1, from: s.w };
     if (win) {
       const on = s.board.filter(Boolean);
@@ -553,7 +561,7 @@ const Core = (() => {
     return { energy, min: Math.floor(min) };
   }
 
-  return { VERSION, MEDALS, medal, readyMedals, claimMedal, EVOLVE, STAGES, FORMS, form, stage, stagesAt, powersOf, mods, upgradeSave, canEvolve, evolve, supports, score, packChallenge, readChallenge, COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, BOSSES, SHIELD, bossOf, introduces, UPGRADES, PERKS, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
+  return { VERSION, MODES, modeOf, MEDALS, medal, readyMedals, claimMedal, EVOLVE, STAGES, FORMS, form, stage, stagesAt, powersOf, mods, upgradeSave, canEvolve, evolve, supports, score, packChallenge, readChallenge, COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, BOSSES, SHIELD, bossOf, introduces, UPGRADES, PERKS, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
     fillOffers, reroll, same, drop, sell, sellValue, neighbours, boost, damage, earnMult, buyUpgrade, wave, startBattle, step, collectAway, awayHours };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

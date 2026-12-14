@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '2.1'; // set by tools/release.js, together with version.json
+const VERSION = '2.2'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -747,7 +747,7 @@ function endBattle() {
     const back = o.from - s.w;
     show(`<h2>The wall fell</h2><p>You kept every shape and earned ${fmt(o.earned)} energy. ${back ? `You fall back ${back} wave${back > 1 ? 's' : ''}.` : 'Try this wave again.'}</p>
       <p>Each wave always sends the same enemies down the same columns, so move your shapes to meet them.</p>
-      <div class="stack"><button class="primary" data-do="close">Back to the board</button></div>`);
+      <div class="stack"><button class="primary" data-do="close">Back to the board</button>${s.lost >= 3 && s.mode !== 'relaxed' ? '<button data-do="relax">Switch to Relaxed</button>' : ''}</div>`);
   }
 }
 function bossDown(o) {
@@ -803,6 +803,10 @@ const GLYPH = {
   chill: 'M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.4 4.4 12 7l2.6-2.6M9.4 19.6 12 17l2.6 2.6',
   spectrum: 'M7.5 3.5 11 9.7H4zM17 9.7a3.1 3.1 0 1 0 0-6.2 3.1 3.1 0 0 0 0 6.2zM4.5 14.5h6v6h-6zM17 13.2l3.7 4.2-3.7 4.2-3.7-4.2z',
   // menu
+  gauge: 'M4.500 17.500a8.500 8.500 0 1 1 15 0M12 14l4-5M12 14.500v.01',
+  relaxed: 'M5 20v-5M12 20v-5M19 20v-5',
+  normal: 'M5 20v-5M12 20V9.500M19 20v-5',
+  hard: 'M5 20v-5M12 20V9.500M19 20V4',
   send: 'M21 3 10.5 13.5M21 3l-6.6 18-3.9-7.5L3 9.6z',
   star: 'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.9l-5.4 3 1.1-6.1L3.2 9.6l6.1-.8z',
   book: 'M12 6.5C10 5 7 4.5 3.5 4.7v13.6c3.5-.2 6.500.3 8.500 1.800 2-1.500 5-2 8.500-1.800V4.700C17 4.500 14 5 12 6.500zM12 6.500v13.600',
@@ -894,6 +898,17 @@ function drawLook(c, t) {
   g.fillStyle = t.ink; for (const [x, y] of [[46, 44], [253, 56]]) { g.beginPath(); g.arc(x, y, 12, 0, TAU); g.fill(); }
   tile(14, 88, 272, 8, 4, t.ink);
   [['tri', 3], ['circ', 5], ['dia', 2], ['sq', 4]].forEach(([k, l], i) => piece(g, { t: k, l }, 46 + i * 69, 138, 18));
+}
+
+/* ---------- difficulty ---------- */
+function difficulty() {
+  const now = Core.MODES[s.mode] ? s.mode : 'normal';
+  show(`${bar('Difficulty', 'Change it whenever you like. Your progress stays.')}<div class="ups">${Object.entries(Core.MODES).map(([k, m]) => `<button class="perk mode${k === now ? ' on' : ''}" data-mode="${k}" aria-pressed="${k === now}">${glyph(k)}<span><b>${m.name}</b>${m.text}</span></button>`).join('')}</div>`, 'sheet');
+}
+function pickMode(k) {
+  if (!Core.MODES[k] || battle) return;
+  s.mode = k; s.lost = 0; store(); tone({ relaxed: 392, normal: 523, hard: 698 }[k], 0.18, 'triangle', 0.1); buzz(10);
+  close(); toast(`Difficulty: ${Core.MODES[k].name}`);
 }
 
 /* ---------- stats ---------- */
@@ -1065,7 +1080,7 @@ function menu() {
   if (s.ch) return show(`${bar('Challenge', `You: ${tally(s.ch.waves * 100)}${s.ch.target ? `. Friend: ${tally(s.ch.target)}` : ''}`)}
     <div class="ups">${row('update', 'Start again', `data-duel="${duel.code}"`)}${sound}${row('home', 'Back to my game', 'data-do="leaveDuel"')}</div>`, 'sheet');
   show(`${bar('Facet', `Furthest: ${place(s.top)}`)}<div class="ups">
-    ${s.top < 8 ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Your perks', 'data-do="perkList"', `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${sound}
+    ${s.top < 8 ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Your perks', 'data-do="perkList"', `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${s.top < 1 ? '' : row('gauge', 'Difficulty', battle ? 'disabled' : 'data-do="difficulty"', (Core.MODES[s.mode] || Core.MODES.normal).name)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${sound}
     ${canInstall() ? row('install', 'Install app', 'data-do="install"') : ''}${newer ? row('update', 'Update now', 'data-do="update"', 'New version') : row('update', 'Check for updates', 'data-do="check"', VERSION)}</div>
     <p class="hint">Saved on this device after every wave.</p>`, 'sheet');
 }
@@ -1076,7 +1091,7 @@ function guide() {
     <h3>Bosses</h3><p class="hint">One ends each sector. They switch columns, and one breach ends the wave.</p><div class="ups">${Object.entries(Core.BOSSES).map(entry).join('')}</div>`, 'sheet');
 }
 const DO = {
-  close, upgrades: () => upgrades(), achievements: () => achievements(), themes, statsPage, guide, choosePerk, perkList, update, challengeIntro, leaveDuel, sendDuel, duelBack: () => duelOver(),
+  close, upgrades: () => upgrades(), achievements: () => achievements(), themes, statsPage, difficulty, relax: () => pickMode('relaxed'), guide, choosePerk, perkList, update, challengeIntro, leaveDuel, sendDuel, duelBack: () => duelOver(),
   async check() { const r = await checkUpdate(); if (r === null) toast("Couldn't check. Are you online?"); else if (r) menu(); else toast('You have the latest version'); },
   sound() { s.sound = !s.sound; wake(); store(); menu(); },
   wipe() { show('<h2>Start over?</h2><p>This erases your board, shards, upgrades, perks and achievements for good.</p><div class="stack"><button class="primary" data-do="close">Keep my progress</button><button data-do="wipeYes">Erase everything</button></div>'); },
@@ -1094,6 +1109,7 @@ $('modal').addEventListener('click', e => {
   else if (b.dataset.form) takeForm(b);
   else if (b.dataset.medal) claim(b.dataset.medal);
   else if (b.dataset.theme) pickTheme(b.dataset.theme);
+  else if (b.dataset.mode) pickMode(b.dataset.mode);
   else if (b.dataset.duel) enterDuel(b.dataset.duel);
   else if (b.dataset.up && Core.buyUpgrade(s, b.dataset.up)) { tone(523, 0.3, 'triangle', 0.14, 1046); buzz(15); store(); layout(); refresh(); upgrades(b.dataset.up); }
   else if (b.dataset.do) DO[b.dataset.do]();
