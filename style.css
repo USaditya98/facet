@@ -49,7 +49,17 @@ footer button{min-height:56px}
 .up button small{color:inherit}
 .guide{display:grid;grid-template-columns:48px 1fr;gap:12px;align-items:center;margin-top:12px;font-size:15px;line-height:1.35}
 .guide canvas{position:static;width:48px;height:48px}
+.perks{display:grid;gap:10px;margin-top:16px}
+.perk{display:grid;grid-template-columns:64px 1fr;gap:14px;align-items:center;text-align:left;padding:12px 14px;border-radius:18px;animation:deal .42s cubic-bezier(.25,1.4,.45,1) backwards}
+.perk canvas{position:static;width:64px;height:64px}
+.perk span{font-size:15px;line-height:1.35;color:var(--soft)}
+.perk b{display:block;font-size:18px;color:var(--ink)}
+.perk:disabled{opacity:1}
+.perk.chosen{animation:chosen .7s cubic-bezier(.3,1.5,.5,1) both;box-shadow:0 0 0 4px #8B4BE0}
+.perk.passed{transform:scale(.92);opacity:.25}
+@keyframes deal{from{transform:translateY(60px) rotate(3deg);opacity:0}}
+@keyframes chosen{40%{transform:scale(1.07)}}
 #toast{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 74px);transform:translate(-50%,-20px);opacity:0;background:var(--ink);color:#fff;padding:10px 16px;border-radius:12px;font-size:15px;transition:transform .32s cubic-bezier(.25,1.5,.45,1),opacity .18s;pointer-events:none;width:max-content;max-width:88%;text-align:center}
 #toast.on{transform:translate(-50%,0);opacity:1}
 @media (max-height:600px){footer button{min-height:42px}button{min-height:40px;font-size:14px}button small,.stat span{font-size:11px}button.primary{font-size:16px}footer{gap:5px;padding-inline:6px}header{gap:6px;padding-left:10px}.stat b{font-size:17px;min-width:36px}.where{font-size:13px}#pips i{width:6px;height:6px}}
-@media (prefers-reduced-motion:reduce){.card,#modal,#upDot{animation:none}button,#toast{transition:none}}
+@media (prefers-reduced-motion:reduce){.card,#modal,#upDot,.perk,.perk.chosen{animation:none}button,#toast{transition:none}}

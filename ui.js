@@ -186,10 +186,10 @@ function draw() {
     if (picked && picked.cell === i) { cx.lineWidth = 3; cx.strokeStyle = INK; cx.beginPath(); cx.roundRect(x - L.s / 2 + 1.5, y - L.s / 2 + 1.5, L.s - 3, L.s - 3, 11); cx.stroke(); }
   }
   // hexagon links, with power flowing outwards
-  for (let i = 0; i < n; i++) if (s.board[i] && s.board[i].t === 'hex') for (const j of Core.neighbours(i)) if (s.board[j] && Core.TYPES[s.board[j].t].dmg && !(held && (held.src.cell === i || held.src.cell === j))) {
+  for (let i = 0; i < n; i++) if (s.board[i] && (s.board[i].t === 'hex' || s.board[i].t === 'sq' && Core.has(s, 'golden'))) for (const j of Core.neighbours(i)) if (s.board[j] && Core.TYPES[s.board[j].t].dmg && !(held && (held.src.cell === i || held.src.cell === j))) {
     const a = vis[i], b = vis[j];
-    cx.strokeStyle = FILL.hex; cx.lineWidth = 6; cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke();
-    if (!calm) { cx.strokeStyle = '#D9C2FF'; cx.lineWidth = 2.5; cx.setLineDash([5, 13]); cx.lineDashOffset = -real * (battle ? 46 : 18); cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke(); cx.setLineDash([]); }
+    cx.strokeStyle = FILL[s.board[i].t]; cx.lineWidth = 6; cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke();
+    if (!calm) { cx.strokeStyle = s.board[i].t === 'sq' ? '#B9F2DC' : '#D9C2FF'; cx.lineWidth = 2.5; cx.setLineDash([5, 13]); cx.lineDashOffset = -real * (battle ? 46 : 18); cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke(); cx.setLineDash([]); }
   }
   for (let i = 0; i < n; i++) {
     const p = s.board[i]; if (!p || held && held.src.cell === i) continue;
@@ -363,6 +363,8 @@ function events() {
       for (let i = 0; i < Core.rowsOf(s) * COLS; i++) if (s.board[i] && s.board[i].t === 'sq') kicked(i, 2.5);
       if (boss) { shake = 13; slow = 1; tone(120, 0.6, 'sawtooth', 0.12, 45); buzz([30, 40, 60]); }
       else { const f = 262 * 2 ** (CHIME[Math.min(streak - 1, CHIME.length - 1)] / 12); tone(f, 0.1, 'triangle', 0.06, f * 1.02); }
+    } else if (v.k === 'spike') {
+      const sx = laneX(v.col); for (let i = 0; i < 5; i++) shards(sx, L.wall - i * L.fh / 6, 3, 0.9, [FILL.tri]); tone(700, 0.12, 'sawtooth', 0.05, 250);
     } else if (v.k === 'leak') {
       shake = Math.max(shake, 9); wall.hit = 1; burst(x, L.wall, FILL.tri, 16, 1.2); rings.push({ x, y: L.wall, r: 60, t: 1, c: FILL.tri, w: 7 });
       labels.push({ x, y: L.wall - 20, s: v.e.k === 'boss' ? 'Breach!' : `-${v.e.leak}`, t: 1, c: '#C7311F', z: 22 }); tone(140, 0.25, 'sawtooth', 0.1, 70); buzz(40);
@@ -478,6 +480,7 @@ function tryDrop(src, cell, from) {
         labels.push({ x: clamp(x, 95, W - 95), y: y - L.s * 0.75, s: `New best: level ${l}`, t: 1.5, c: INK, z: 20 });
         shards(x, y, 24, 1.3, Object.values(FILL)); shake = 4; tone(f * 2, 0.4, 'triangle', 0.08, f * 2, 0.16);
       } else if (chain > 1) labels.push({ x, y: y - L.s * 0.7, s: `Chain x${chain}`, t: 1.1, c: FILL[was.t], z: 19 });
+      if (Core.refundOf(s, cell, was.l)) fly(x, y, 4);
       tone(f, 0.16, 'triangle', 0.14); tone(f * 1.5, 0.26, 'triangle', 0.1, undefined, 0.06); buzz([10, 20, 14]);
     });
     store();
@@ -494,13 +497,14 @@ function tryDrop(src, cell, from) {
 function describe(p, cell) {
   const T = Core.TYPES[p.t];
   let n = '';
-  if (T.dmg) n = cell !== undefined ? `${fmt(Core.damage(s, cell))} damage, ${T.rate} hits a second.` : '';
+  if (T.dmg) n = cell !== undefined ? `${fmt(Core.damage(s, cell))} damage, ${+Core.rateOf(s, p.t).toFixed(1)} hits a second.` : '';
   if (p.t === 'dia') n += ` Slows by ${Math.round(Core.slowOf(p.l) * 100)}%.`;
   if (p.t === 'sq') n = `Energy earned +${Math.round(Core.earnOf(p.l) * 100)}%.`;
   if (p.t === 'hex') n = `Shapes beside it deal +${Math.round(Core.ampOf(p.l) * 100)}% damage.`;
   return `<b>${T.name}, level ${p.l}.</b> ${T.text} ${n}`;
 }
 function tip() {
+  if (!battle && s.w === Core.WAVES - 1 && !s.perks.length) return 'Beat this boss to choose a perk that changes how your shapes work.';
   if (battle || s.w > 2) return '';
   const on = s.board.filter(Boolean);
   if (!on.length) return 'Drag a shape from below onto the board. Shapes in a column defend that column.';
@@ -516,9 +520,9 @@ function refresh() {
   const at = s.w % Core.WAVES;
   $('pips').innerHTML = Array.from({ length: Core.WAVES }, (_, i) => `<i class="${i < at ? 'done' : i === at ? 'now' : ''}"></i>`).join('');
   $('pips').setAttribute('aria-label', `Wave ${at + 1} of ${Core.WAVES}`);
-  $('fightBtn').textContent = battle ? (speed === 1 ? 'Speed up' : 'Normal speed') : at === Core.WAVES - 1 ? 'Fight boss' : 'Fight';
+  $('fightBtn').textContent = battle ? (speed === 1 ? 'Speed up' : 'Normal speed') : Core.perksOwed(s) ? 'Choose perk' : at === Core.WAVES - 1 ? 'Fight boss' : 'Fight';
   $('rerollBtn').disabled = !!battle || s.energy < Core.rerollCost(s);
-  $('rerollCost').textContent = `${fmt(Core.rerollCost(s))} energy`;
+  $('rerollCost').textContent = Core.rerollCost(s) ? `${fmt(Core.rerollCost(s))} energy` : 'Free';
   $('upBtn').disabled = !!battle;
   $('upDot').hidden = !!battle || !Object.entries(Core.UPGRADES).some(([k, u]) => s.up[k] < u.max && s.shards >= u.cost(s.up[k]));
   const p = picked && pieceOf(picked), t = p ? describe(p, picked.cell) : tip();
@@ -528,6 +532,7 @@ function refresh() {
 function fight() {
   wake();
   if (battle) { speed = speed === 1 ? 2.5 : 1; return refresh(); }
+  if (Core.perksOwed(s)) return choosePerk();
   if (!s.board.some(p => p && Core.TYPES[p.t].dmg)) return toast('Put at least one attacking shape on the board first');
   store(); picked = drag = null; battle = Core.startBattle(s); streak = 0;
   say(s.w % Core.WAVES === Core.WAVES - 1 ? 'Boss wave' : `Wave ${s.w % Core.WAVES + 1}`, '', INK, 0.85);
@@ -551,7 +556,57 @@ function bossDown(o) {
   const T = o.unlock && Core.TYPES[o.unlock];
   show(`<h2>Sector ${Core.sectorOf(o.from)} cleared</h2><p>+${fmt(o.earned)} energy${o.shards ? ` and +${o.shards} shards` : ''}. Your wall is fully repaired.</p>
     ${T ? `<div class="guide"><canvas data-shape="${o.unlock}"></canvas><div><b>New shape: ${T.name}.</b> ${T.text}</div></div>` : ''}
-    <div class="stack"><button class="primary" data-do="close">Continue</button><button data-do="upgrades">Spend shards</button></div>`);
+    <div class="stack">${Core.perksOwed(s) ? '<button class="primary" data-do="choosePerk">Choose a perk</button>' : '<button class="primary" data-do="close">Continue</button><button data-do="upgrades">Spend shards</button>'}</div>`);
+}
+
+/* ---------- perks ---------- */
+// Small pictures of what each perk does, drawn on a 100 x 100 area.
+const ICONS = {
+  twin(c) { for (const [x, k] of [[26, 'basic'], [74, 'basic']]) { line(c, 50, 62, x, 26, FILL.tri, 5); enemy(c, k, x, 22, 13); } piece(c, { t: 'tri', l: 1 }, 50, 76, 17, false); },
+  wide(c) { ring(c, 50, 50, 42, FILL.circ, 4); ring(c, 50, 50, 29, FILL.circ, 6); piece(c, { t: 'circ', l: 1 }, 50, 50, 15, false); },
+  golden(c) { line(c, 30, 50, 72, 50, FILL.sq, 8); piece(c, { t: 'sq', l: 1 }, 28, 50, 18, false); piece(c, { t: 'tri', l: 1 }, 74, 50, 17, false); },
+  refund(c) { piece(c, { t: 'tri', l: 1 }, 50, 68, 20, false); for (const [x, y] of [[24, 30], [50, 18], [76, 30]]) { dot(c, x, y, 9, FILL.circ); } },
+  finisher(c) { enemy(c, 'basic', 50, 58, 28); bar(c, 18, 12, 64, '#B9C5D6'); bar(c, 18, 12, 13, FILL.tri); line(c, 24, 84, 76, 32, '#fff', 7); },
+  lone(c) { c.setLineDash([7, 7]); ring(c, 50, 50, 42, SOFT, 4); c.setLineDash([]); piece(c, { t: 'dia', l: 1 }, 50, 50, 22, false); },
+  flanks(c) { [14, 32, 50, 68, 86].forEach((x, i) => { c.fillStyle = i % 4 ? '#C9D3E1' : FILL.tri; c.beginPath(); c.roundRect(x - 7, i % 4 ? 34 : 14, 14, i % 4 ? 52 : 72, 5); c.fill(); }); },
+  spikes(c) { for (const x of [18, 39, 61, 82]) { c.fillStyle = FILL.tri; poly(c, x, 52, 15, 3, -Math.PI / 2); c.fill(); } c.fillStyle = INK; c.beginPath(); c.roundRect(6, 62, 88, 16, 8); c.fill(); },
+  mender(c) { c.fillStyle = INK; c.beginPath(); c.roundRect(6, 66, 88, 16, 8); c.fill(); line(c, 50, 14, 50, 50, FILL.sq, 12); line(c, 32, 32, 68, 32, FILL.sq, 12); },
+  hunter(c) { enemy(c, 'boss', 50, 50, 17); ring(c, 50, 50, 37, FILL.tri, 5); for (const [a, b, d, e] of [[50, 4, 50, 22], [50, 78, 50, 96], [4, 50, 22, 50], [78, 50, 96, 50]]) line(c, a, b, d, e, FILL.tri, 5); },
+  freeroll(c) { for (const [x, a, t] of [[30, -0.2, 'circ'], [70, 0.2, 'tri'], [50, 0, 'dia']]) { c.save(); c.translate(x, 52); c.rotate(a); c.fillStyle = '#fff'; c.strokeStyle = INK; c.lineWidth = 3.5; c.beginPath(); c.roundRect(-18, -27, 36, 54, 8); c.fill(); c.stroke(); piece(c, { t, l: 1 }, 0, 0, 10, false); c.restore(); } },
+  chill(c) { dot(c, 50, 50, 42, 'rgba(47,123,239,.28)'); enemy(c, 'basic', 50, 50, 24); for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3; line(c, 50 - Math.cos(a) * 13, 50 - Math.sin(a) * 13, 50 + Math.cos(a) * 13, 50 + Math.sin(a) * 13, '#fff', 4); } },
+  spectrum(c) { Object.keys(FILL).forEach((t, i) => { const a = -Math.PI / 2 + i * TAU / 5; piece(c, { t, l: 1 }, 50 + Math.cos(a) * 31, 52 + Math.sin(a) * 31, 13, false); }); },
+};
+function line(c, x, y, u, v, col, w) { c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, y); c.lineTo(u, v); c.stroke(); c.lineCap = 'butt'; }
+function ring(c, x, y, r, col, w) { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke(); }
+function dot(c, x, y, r, col) { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); }
+function bar(c, x, y, w, col) { c.fillStyle = col; c.beginPath(); c.roundRect(x, y, w, 10, 5); c.fill(); }
+
+function choosePerk() {
+  const owed = Core.perksOwed(s);
+  if (!owed) return close();
+  show(`<h2>Choose a perk</h2><p>${owed > 1 ? `You have ${owed} to choose, one for each boss you beat. ` : ''}It lasts forever, and you can't swap it later.</p>
+    <div class="perks">${Core.perkChoices(s).map((k, i) => `<button class="perk" data-perk="${k}" style="animation-delay:${0.12 + i * 0.09}s"><canvas data-icon="${k}"></canvas><span><b>${Core.PERKS[k].name}</b>${Core.PERKS[k].text}</span></button>`).join('')}</div>`);
+}
+function takePerk(btn) {
+  const k = btn.dataset.perk;
+  if (!Core.takePerk(s, k)) return;
+  store(); refresh();
+  for (const b of $('card').querySelectorAll('.perk')) { b.disabled = true; b.classList.add(b === btn ? 'chosen' : 'passed'); }
+  [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.26, 'triangle', 0.12, f, i * 0.07)); buzz([15, 30, 25]);
+  later(calm ? 0.3 : 0.75, () => {
+    if ($('modal').hidden || !btn.isConnected) return;
+    if (Core.perksOwed(s)) return choosePerk();
+    close();
+    say(Core.PERKS[k].name, 'Perk active', FILL.hex, 1.5);
+    for (let i = 0; i < 3; i++) later(i * 0.12, () => shards(90 + i * 110, L.top + L.fh * 0.4, 18, 1.3, Object.values(FILL)));
+    if (!calm) for (let i = 0; i < Core.rowsOf(s) * COLS; i++) if (s.board[i]) later((i % COLS) * 0.05, () => { vis[i].vy -= 260; vis[i].f = 0.6; });
+  });
+}
+function perkList() {
+  const all = Object.keys(Core.PERKS).length;
+  show(`<h2>Your perks</h2><p>${s.perks.length ? s.perks.length === all ? `All ${all} collected.` : `${s.perks.length} of ${all}. Beat a new boss to choose another.` : 'None yet. Beat a boss to choose your first.'}</p>
+    ${s.perks.map(k => `<div class="guide"><canvas data-icon="${k}"></canvas><div><b>${Core.PERKS[k].name}.</b> ${Core.PERKS[k].text}</div></div>`).join('')}
+    <div class="stack"><button data-do="close">Done</button></div>`);
 }
 
 /* ---------- dialogs ---------- */
@@ -562,6 +617,7 @@ function show(html) {
   $('card').innerHTML = html; $('modal').hidden = false; $('card').scrollTop = y;
   for (const c of $('card').querySelectorAll('canvas[data-shape]')) { c.width = c.height = 144; piece(c.getContext('2d'), { t: c.dataset.shape, l: 1 }, 72, 72, 46, false); }
   for (const c of $('card').querySelectorAll('canvas[data-foe]')) { c.width = c.height = 144; enemy(c.getContext('2d'), c.dataset.foe, 72, 72, 38); }
+  for (const c of $('card').querySelectorAll('canvas[data-icon]')) { c.width = c.height = 200; const g = c.getContext('2d'); g.scale(2, 2); ICONS[c.dataset.icon](g); }
   $('card').focus({ preventScroll: true });
 }
 function close() { $('modal').hidden = true; refresh(); }
@@ -573,7 +629,7 @@ function upgrades() {
 }
 function menu() {
   show(`<h2>Facet</h2><p>Furthest: sector ${Core.sectorOf(s.top)}, wave ${s.top % Core.WAVES + 1}. Progress saves by itself on this device.</p>
-    <div class="stack"><button class="primary" data-do="close">${battle ? 'Resume' : 'Play'}</button><button data-do="guide">Shapes and enemies</button>
+    <div class="stack"><button class="primary" data-do="close">${battle ? 'Resume' : 'Play'}</button><button data-do="perkList">Your perks</button><button data-do="guide">Shapes and enemies</button>
     <button data-do="sound">Sound: ${s.sound ? 'on' : 'off'}</button>${canInstall() ? '<button data-do="install">Install app</button>' : ''}
     <button data-do="wipe">Start over</button></div>`);
 }
@@ -584,9 +640,9 @@ function guide() {
     <div class="stack"><button data-do="close">Done</button></div>`);
 }
 const DO = {
-  close, upgrades, guide,
+  close, upgrades, guide, choosePerk, perkList,
   sound() { s.sound = !s.sound; wake(); store(); menu(); },
-  wipe() { show('<h2>Start over?</h2><p>This erases your board, shards and upgrades for good.</p><div class="stack"><button class="primary" data-do="close">Keep my progress</button><button data-do="wipeYes">Erase everything</button></div>'); },
+  wipe() { show('<h2>Start over?</h2><p>This erases your board, shards, upgrades and perks for good.</p><div class="stack"><button class="primary" data-do="close">Keep my progress</button><button data-do="wipeYes">Erase everything</button></div>'); },
   wipeYes() { const on = s.sound; battle = picked = drag = banner = null; timers = []; ghosts = []; vis.forEach((_, i) => { vis[i] = rest(); }); cards.length = 0; s = Core.newGame(); s.sound = on; store(); layout(); close(); },
   async install() {
     if (!installEvt) return toast('Tap Share, then Add to Home Screen');
@@ -597,7 +653,8 @@ $('modal').addEventListener('click', e => {
   if (e.target === $('modal')) return close();
   const b = e.target.closest('button'); if (!b) return;
   wake();
-  if (b.dataset.up && Core.buyUpgrade(s, b.dataset.up)) { tone(523, 0.3, 'triangle', 0.14, 1046); buzz(15); store(); layout(); refresh(); upgrades(); }
+  if (b.dataset.perk) takePerk(b);
+  else if (b.dataset.up && Core.buyUpgrade(s, b.dataset.up)) { tone(523, 0.3, 'triangle', 0.14, 1046); buzz(15); store(); layout(); refresh(); upgrades(); }
   else if (b.dataset.do) DO[b.dataset.do]();
 });
 addEventListener('keydown', e => { if (e.key === 'Escape') $('modal').hidden ? menu() : close(); });
@@ -659,6 +716,7 @@ if (navigator.storage && navigator.storage.persist) navigator.storage.persist().
 
 /* ---------- go ---------- */
 load(); layout(); money = s.energy; cards.fresh = true; welcome();
+if (Core.perksOwed(s) && $('modal').hidden) choosePerk();
 new ResizeObserver(layout).observe($('bottom'));
 new ResizeObserver(layout).observe($('stage'));
 let last = 0;

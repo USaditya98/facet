@@ -28,6 +28,23 @@ const Core = (() => {
     night: { name: 'Night shift', max: 5, cost: l => Math.ceil(3 * 1.6 ** l), text: l => `Energy builds up for ${4 + l * 2} hours while away` },
   };
 
+  // One is chosen after each boss. "sector" is the earliest sector it can be offered in.
+  const PERKS = {
+    twin: { name: 'Twin points', text: 'Triangles shoot two enemies at once, but fire 10% slower.' },
+    wide: { name: 'Shockwave', text: 'Circle blasts reach further and hit the side columns at full strength.' },
+    golden: { name: 'Golden corners', sector: 2, text: 'Squares also strengthen the shapes beside them by 35%.' },
+    refund: { name: 'Front-line forge', text: 'Merging in the front row pays back a quarter of the shape\'s cost.' },
+    finisher: { name: 'Finisher', text: 'Enemies below 20% health are destroyed at once. Bosses are immune.' },
+    lone: { name: 'Lone wolf', text: 'A shape with nothing beside it, above it or below it deals 60% more damage.' },
+    flanks: { name: 'Strong flanks', text: 'Shapes in the two outer columns deal 40% more damage.' },
+    spikes: { name: 'Spiked wall', text: 'When an enemy hits the wall, everything else in that column is badly hurt.' },
+    mender: { name: 'Night masons', text: 'Clearing a wave repairs the wall by 3.' },
+    hunter: { name: 'Boss hunter', text: 'Bosses take 75% more damage.' },
+    freeroll: { name: 'Fresh stock', text: 'Your first reroll before each wave is free.' },
+    chill: { name: 'Deep chill', sector: 3, text: 'Slowed enemies take 25% more damage from everything.' },
+    spectrum: { name: 'Full spectrum', sector: 4, text: 'With all five kinds of shape on your board, all damage is up 25%.' },
+  };
+
   const mulberry = s => () => {
     s = s + 0x6D2B79F5 | 0;
     let t = Math.imul(s ^ s >>> 15, 1 | s);
@@ -49,17 +66,33 @@ const Core = (() => {
   function newGame() {
     const s = {
       v: 1, w: 0, top: 0, hp: 10, energy: 45, shards: 0, board: Array(COLS * MAX_ROWS).fill(null),
-      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], merges: 0, sound: true, seen: Date.now(),
+      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, merges: 0, sound: true, seen: Date.now(),
     };
     s.offers = [{ t: 'tri', l: 1 }, { t: 'tri', l: 1 }, { t: 'circ', l: 1 }];
     return s;
+  }
+
+  /* ---------- perks ---------- */
+  const has = (s, k) => s.perks.includes(k);
+  const perkPool = s => Object.keys(PERKS).filter(k => !has(s, k) && (PERKS[k].sector || 1) <= sectorOf(s.top));
+  // Worked out from progress, so bases that beat bosses before perks existed get their picks too.
+  const perksOwed = s => Math.min(perkPool(s).length, Math.max(0, Math.floor(s.top / WAVES) - s.perks.length));
+  // The same three stay on offer until one is taken, even after reopening the app.
+  function perkChoices(s) {
+    const r = mulberry(s.seed + s.perks.length * 101), pool = perkPool(s);
+    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
+    return pool.slice(0, 3);
+  }
+  function takePerk(s, k) {
+    if (!perksOwed(s) || !perkChoices(s).includes(k)) return false;
+    s.perks.push(k); return true;
   }
 
   const unlocked = s => Object.keys(TYPES).filter(t => TYPES[t].sector <= sectorOf(s.top));
   const topLevel = s => Math.max(1, ...s.board.map(p => p ? p.l : 0));
   // Offers keep pace with the base, so late play never needs hundreds of tiny buys.
   const offerLevel = s => Math.max(1, topLevel(s) - 3);
-  const rerollCost = s => Math.ceil(cost(offerLevel(s)) * 0.3);
+  const rerollCost = s => has(s, 'freeroll') && !s.rolled ? 0 : Math.ceil(cost(offerLevel(s)) * 0.3);
   function offer(s, rand = Math.random) {
     const bag = [];
     for (const t of unlocked(s)) for (let i = 0; i < ({ tri: 4, circ: 3, dia: 3, sq: 2, hex: 2 })[t]; i++) bag.push(t);
@@ -67,12 +100,13 @@ const Core = (() => {
   }
   function fillOffers(s, rand) { while (s.offers.length < 3 + s.up.cards) s.offers.push(offer(s, rand)); }
   function reroll(s, rand, free) {
-    if (!free) { if (s.energy < rerollCost(s)) return false; s.energy -= rerollCost(s); }
+    if (!free) { if (s.energy < rerollCost(s)) return false; s.energy -= rerollCost(s); s.rolled = true; }
     s.offers = []; fillOffers(s, rand); return true;
   }
 
   /* ---------- board ---------- */
   const same = (a, b) => a && b && a.t === b.t && a.l === b.l && a.l < MAX_LEVEL;
+  const refundOf = (s, cell, l) => has(s, 'refund') && cell < COLS ? cost(l) * 0.25 : 0;
   // src is {offer:i} or {cell:i}. Returns 'place' | 'merge' | 'swap' | 'poor' | 'full' | null
   function drop(s, src, cell, rand) {
     if (cell < 0 || cell >= rowsOf(s) * COLS) return null;
@@ -84,14 +118,14 @@ const Core = (() => {
       if (there && !same(there, o)) return 'full';
       s.energy -= cost(o.l);
       s.board[cell] = { t: o.t, l: there ? o.l + 1 : o.l };
-      if (there) s.merges++;
+      if (there) { s.merges++; s.energy += refundOf(s, cell, o.l); }
       s.offers[src.offer] = offer(s, rand);
       return there ? 'merge' : 'place';
     }
     if (src.cell === cell) return null;
     const p = s.board[src.cell];
     if (!p) return null;
-    if (same(p, there)) { s.board[cell] = { t: p.t, l: p.l + 1 }; s.board[src.cell] = null; s.merges++; return 'merge'; }
+    if (same(p, there)) { s.board[cell] = { t: p.t, l: p.l + 1 }; s.board[src.cell] = null; s.merges++; s.energy += refundOf(s, cell, p.l); return 'merge'; }
     s.board[cell] = p; s.board[src.cell] = there;
     return there ? 'swap' : 'place';
   }
@@ -106,8 +140,21 @@ const Core = (() => {
     if (i < COLS * (MAX_ROWS - 1)) out.push(i + COLS);
     return out;
   }
-  const boost = (s, i) => 1 + neighbours(i).reduce((a, j) => a + (s.board[j] && s.board[j].t === 'hex' ? ampOf(s.board[j].l) : 0), 0);
+  function boost(s, i) {
+    let b = 1, alone = true;
+    for (const j of neighbours(i)) {
+      const p = s.board[j]; if (!p) continue;
+      alone = false;
+      if (p.t === 'hex') b += ampOf(p.l);
+      else if (p.t === 'sq' && has(s, 'golden')) b += 0.35;
+    }
+    if (alone && has(s, 'lone')) b += 0.6;
+    if (has(s, 'flanks') && (i % COLS === 0 || i % COLS === COLS - 1)) b += 0.4;
+    if (has(s, 'spectrum') && Object.keys(TYPES).every(t => s.board.some(p => p && p.t === t))) b *= 1.25;
+    return b;
+  }
   const damage = (s, i) => { const p = s.board[i]; return TYPES[p.t].dmg ? TYPES[p.t].dmg * power(p.l) * boost(s, i) * (1 + s.up.power * 0.12) : 0; };
+  const rateOf = (s, t) => TYPES[t].rate * (t === 'tri' && has(s, 'twin') ? 0.9 : 1);
   const slowOf = l => Math.min(0.7, 0.32 + 0.03 * l);
   const earnMult = s => (1 + s.up.bounty * 0.1) * (1 + s.board.reduce((a, p) => a + (p && p.t === 'sq' ? earnOf(p.l) : 0), 0));
 
@@ -154,8 +201,11 @@ const Core = (() => {
     if (e.dead) return;
     const crit = b.rand() < s.up.crit * 0.03;
     if (crit) d *= 3;
+    if (e.slowT > 0 && has(s, 'chill')) d *= 1.25;
+    if (e.k === 'boss' && has(s, 'hunter')) d *= 1.75;
     if (e.armor) d = Math.max(d * 0.2, d - e.armor);
     e.hp -= d; e.flash = 0.1;
+    if (e.k !== 'boss' && e.hp < e.max * 0.2 && has(s, 'finisher')) e.hp = 0;
     b.ev.push({ k: 'hit', e, crit, quiet });
     if (e.hp > 0) return;
     e.dead = true; b.killed++;
@@ -185,11 +235,15 @@ const Core = (() => {
       if (b.cool[i] > 0) continue;
       const c = i % COLS, e = front(b, p.t === 'circ' ? q => Math.abs(q.col - c) <= 1 : q => q.col === c);
       if (!e) { b.cool[i] = 0; continue; }
-      b.cool[i] += 1 / TYPES[p.t].rate;
+      b.cool[i] += 1 / rateOf(s, p.t);
       const d = damage(s, i);
       b.ev.push({ k: 'fire', i, t: p.t, e });
       if (p.t === 'dia') for (const q of b.en.slice()) { if (q.col === c && !q.dead && q.p > 0.02) { q.slow = Math.max(q.slowT > 0 ? q.slow : 0, slowOf(p.l) * (q.k === 'boss' ? 0.5 : 1)); q.slowT = 1.3; hurt(s, b, q, d, true); } }
-      else b.shots.push({ t: p.t, i, e, d, age: 0, life: p.t === 'tri' ? 0.16 : 0.38 });
+      else {
+        b.shots.push({ t: p.t, i, e, d, age: 0, life: p.t === 'tri' ? 0.16 : 0.38 });
+        const also = p.t === 'tri' && has(s, 'twin') && front(b, q => q.col === c && q !== e);
+        if (also) b.shots.push({ t: 'tri', i, e: also, d, age: 0, life: 0.2 });
+      }
     }
     for (const h of b.shots) {
       h.age += dt;
@@ -199,7 +253,8 @@ const Core = (() => {
       else {
         const at = h.e;
         b.ev.push({ k: 'blast', x: at.x, p: at.p });
-        for (const q of b.en.slice()) if (!q.dead && Math.abs(q.col - at.col) <= 1 && Math.abs(q.p - at.p) < 0.17) hurt(s, b, q, q === at ? h.d : h.d * 0.65, q !== at);
+        const big = has(s, 'wide');
+        for (const q of b.en.slice()) if (!q.dead && Math.abs(q.col - at.col) <= 1 && Math.abs(q.p - at.p) < (big ? 0.24 : 0.17)) hurt(s, b, q, q === at || big ? h.d : h.d * 0.65, q !== at);
       }
     }
     b.shots = b.shots.filter(h => !h.done);
@@ -209,7 +264,8 @@ const Core = (() => {
       e.p += e.spd * dt * (e.slowT > 0 ? 1 - e.slow : 1);
       if (e.k === 'boss' && (e.hop -= dt) <= 0) { e.hop = 3.5; e.col = e.col === 0 ? 1 : e.col === COLS - 1 ? COLS - 2 : e.col + (b.rand() < 0.5 ? -1 : 1); }
       e.x += (e.col - e.x) * Math.min(1, dt * 5);
-      if (e.p >= 1) { e.dead = true; s.hp -= e.leak; b.ev.push({ k: 'leak', e }); }
+      if (e.p >= 1) { e.dead = true; s.hp -= e.leak; b.ev.push({ k: 'leak', e });
+        if (has(s, 'spikes')) { b.ev.push({ k: 'spike', col: e.col }); for (const q of b.en.slice()) if (!q.dead && q.col === e.col) hurt(s, b, q, b.base * 3, true); } }
     }
     b.en = b.en.filter(e => !e.dead);
     if (s.hp <= 0) finish(s, b, false);
@@ -218,6 +274,7 @@ const Core = (() => {
 
   function finish(s, b, win) {
     const was = sectorOf(s.w);
+    s.rolled = false;
     b.over = { win, shards: 0, earned: b.earned, unlock: null, boss: s.w % WAVES === WAVES - 1, from: s.w };
     if (win) {
       if (s.w >= s.top) {
@@ -228,6 +285,7 @@ const Core = (() => {
       }
       s.w++;
       if (sectorOf(s.w) !== was) s.hp = maxHp(s);
+      else if (has(s, 'mender')) s.hp = Math.min(maxHp(s), s.hp + 3);
     } else {
       // A loss costs ground, never pieces.
       // It always pays something, so nobody can get permanently stuck.
@@ -249,7 +307,7 @@ const Core = (() => {
     return { energy, min: Math.floor(min) };
   }
 
-  return { COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, UPGRADES, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
+  return { COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, UPGRADES, PERKS, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
     fillOffers, reroll, same, drop, sell, sellValue, neighbours, boost, damage, earnMult, buyUpgrade, wave, startBattle, step, collectAway, awayHours };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

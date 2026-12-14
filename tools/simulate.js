@@ -52,11 +52,14 @@ function arrange(s) {
     s.board[b] = p;
   }
 }
-function play(planner, seed, limit) {
+// only: undefined = random perks, [] = none, ['twin'] = just that one
+function play(planner, seed, limit, only, goal = 80) {
   const rand = C.mulberry(seed), s = C.newGame(), fights = [], losses = [];
   let secs = 0, n = 0;
-  while (s.top < 80 && n < limit) {
+  if (only) s.perks = [...only];
+  while (s.top < goal && n < limit) {
     for (const k of ['rows', 'cards', 'power', 'bounty', 'crit', 'core']) while (C.buyUpgrade(s, k, rand)) ;
+    if (!only) while (C.perksOwed(s)) { const q = C.perkChoices(s); C.takePerk(s, q[Math.floor(rand() * q.length)]); }
     shop(s, rand, planner);
     if (planner) arrange(s);
     const sec = C.sectorOf(s.top) - 1, b = C.startBattle(s, rand);
