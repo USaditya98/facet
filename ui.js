@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '1.6'; // set by tools/release.js, together with version.json
+const VERSION = '1.7'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -282,7 +282,7 @@ function draw() {
     if (c.age < 0) continue;
     const q = c.age / c.life, k = q * q * (3 - 2 * q), u = 1 - k;
     const x = u * u * c.x + 2 * u * k * c.mx + k * k * c.tx, y = u * u * c.y + 2 * u * k * c.my + k * k * c.ty;
-    if (c.shard) { cx.save(); cx.translate(x, y); cx.rotate(q * 6); cx.scale(0.72, 1); poly(cx, 0, 0, 10, 4, 0); cx.restore(); cx.fillStyle = FILL.hex; cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke(); } else { cx.fillStyle = FILL.circ; cx.beginPath(); cx.arc(x, y, 4.6 - q * 1.2, 0, TAU); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke(); }
+    if (c.shard) { cx.save(); cx.translate(x, y); cx.rotate(q * 6); cx.scale(0.72, 1); poly(cx, 0, 0, 10, 4, 0); cx.restore(); cx.fillStyle = INK; cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke(); } else { cx.fillStyle = FILL.circ; cx.beginPath(); cx.arc(x, y, 4.6 - q * 1.2, 0, TAU); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke(); }
   }
   if (held) pose(held.piece, held.rx, held.ry, L.z * 0.3, { rot: held.tilt, sx: held.z, lift: 9 });
   if (banner) {
@@ -671,46 +671,51 @@ function bossDown(o) {
 }
 
 /* ---------- perks ---------- */
-// Small pictures of what each perk does, drawn on a 100 x 100 area.
-const ICONS = {
-  twin(c) { for (const [x, k] of [[26, 'basic'], [74, 'basic']]) { line(c, 50, 62, x, 26, FILL.tri, 5); enemy(c, k, x, 22, 13); } piece(c, { t: 'tri', l: 1 }, 50, 76, 17, false); },
-  wide(c) { ring(c, 50, 50, 42, FILL.circ, 4); ring(c, 50, 50, 29, FILL.circ, 6); piece(c, { t: 'circ', l: 1 }, 50, 50, 15, false); },
-  golden(c) { line(c, 30, 50, 72, 50, FILL.sq, 8); piece(c, { t: 'sq', l: 1 }, 28, 50, 18, false); piece(c, { t: 'tri', l: 1 }, 74, 50, 17, false); },
-  refund(c) { piece(c, { t: 'tri', l: 1 }, 50, 68, 20, false); for (const [x, y] of [[24, 30], [50, 18], [76, 30]]) { dot(c, x, y, 9, FILL.circ); } },
-  finisher(c) { enemy(c, 'basic', 50, 58, 28); bar(c, 18, 12, 64, '#B9C5D6'); bar(c, 18, 12, 13, FILL.tri); line(c, 24, 84, 76, 32, '#fff', 7); },
-  lone(c) { c.setLineDash([7, 7]); ring(c, 50, 50, 42, SOFT, 4); c.setLineDash([]); piece(c, { t: 'dia', l: 1 }, 50, 50, 22, false); },
-  flanks(c) { [14, 32, 50, 68, 86].forEach((x, i) => { c.fillStyle = i % 4 ? '#C9D3E1' : FILL.tri; c.beginPath(); c.roundRect(x - 7, i % 4 ? 34 : 14, 14, i % 4 ? 52 : 72, 5); c.fill(); }); },
-  spikes(c) { for (const x of [18, 39, 61, 82]) { c.fillStyle = FILL.tri; poly(c, x, 52, 15, 3, -Math.PI / 2); c.fill(); } c.fillStyle = INK; c.beginPath(); c.roundRect(6, 62, 88, 16, 8); c.fill(); },
-  mender(c) { c.fillStyle = INK; c.beginPath(); c.roundRect(6, 66, 88, 16, 8); c.fill(); line(c, 50, 14, 50, 50, FILL.sq, 12); line(c, 32, 32, 68, 32, FILL.sq, 12); },
-  hunter(c) { enemy(c, 'boss', 50, 50, 17); ring(c, 50, 50, 37, FILL.tri, 5); for (const [a, b, d, e] of [[50, 4, 50, 22], [50, 78, 50, 96], [4, 50, 22, 50], [78, 50, 96, 50]]) line(c, a, b, d, e, FILL.tri, 5); },
-  freeroll(c) { for (const [x, a, t] of [[30, -0.2, 'circ'], [70, 0.2, 'tri'], [50, 0, 'dia']]) { c.save(); c.translate(x, 52); c.rotate(a); c.fillStyle = '#fff'; c.strokeStyle = INK; c.lineWidth = 3.5; c.beginPath(); c.roundRect(-18, -27, 36, 54, 8); c.fill(); c.stroke(); piece(c, { t, l: 1 }, 0, 0, 10, false); c.restore(); } },
-  chill(c) { dot(c, 50, 50, 42, 'rgba(47,123,239,.28)'); enemy(c, 'basic', 50, 50, 24); for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3; line(c, 50 - Math.cos(a) * 13, 50 - Math.sin(a) * 13, 50 + Math.cos(a) * 13, 50 + Math.sin(a) * 13, '#fff', 4); } },
-  spectrum(c) { Object.keys(FILL).forEach((t, i) => { const a = -Math.PI / 2 + i * TAU / 5; piece(c, { t, l: 1 }, 50 + Math.cos(a) * 31, 52 + Math.sin(a) * 31, 13, false); }); },
+// Interface icons: one family, drawn on a 24 x 24 grid with the same line weight.
+const GLYPH = {
+  power: 'M20 4v4.2L9.6 18.6l-4.2-4.2L15.8 4zM4 13l7 7M6.6 17.4 3.5 20.5',
+  bounty: 'M13 3 5 13.5h6L10.5 21 19 10.5h-6z',
+  core: 'M4 5h16v14H4zM4 9.7h16M4 14.3h16M12 5v4.7M8.5 9.7v4.6M15.5 9.7v4.6M12 14.3V19',
+  rows: 'M4 3.5h16v9H4zM4 8h16M9.3 3.5v9M14.7 3.5v9M12 15.5v6M9 18.5h6',
+  cards: 'M8.5 7.5H20v13H8.5zM4.5 16.5v-13h11M14.2 11v6M11.2 14h6',
+  crit: 'M3.5 9.5l6 6M9.5 9.5l-6 6M13.5 6.5h6.3l-3.7 4.4c2.5 0 4.2 1.4 4.2 3.4 0 2.1-1.7 3.4-3.9 3.4-1.6 0-2.8-.6-3.5-1.7',
+  night: 'M20.5 14.3A8.6 8.6 0 1 1 9.7 3.5a6.9 6.9 0 0 0 10.8 10.8z',
+  gem: 'M6.5 4h11L21.5 9.5 12 20.5 2.5 9.5zM2.5 9.5h19M9 9.5l3 11 3-11',
+  close: 'M6 6l12 12M18 6 6 18',
+  // perks
+  twin: 'M12 21v-7M12 14 5.5 4.5M12 14l6.5-9.5M5 9V4h4.6M19 9V4h-4.6',
+  wide: 'M12 14.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4zM8 7.6a6.2 6.2 0 0 0 0 8.8M16 7.6a6.2 6.2 0 0 1 0 8.8M5 4.6a10.5 10.5 0 0 0 0 14.8M19 4.6a10.5 10.5 0 0 1 0 14.8',
+  golden: 'M8.2 8.2h7.6v7.6H8.2zM12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3',
+  refund: 'M9 5 4.5 9.5 9 14M4.5 9.5H15a4.7 4.7 0 0 1 0 9.4h-4.5',
+  finisher: 'M12 3.5a7.6 7.6 0 0 0-4.6 13.6v3.4h9.2v-3.4A7.6 7.6 0 0 0 12 3.5zM9.2 11.6v.6M14.8 11.6v.6M10.6 20.5v-2.2M13.4 20.5v-2.2',
+  lone: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M12 14.8a2.8 2.8 0 1 0 0-5.6 2.8 2.8 0 0 0 0 5.6z',
+  flanks: 'M5 20V4.5M2.4 7.2 5 4.5l2.6 2.7M19 20V4.5M16.4 7.2 19 4.5l2.6 2.7M10 20v-5.5M14 20v-5.5',
+  spikes: 'M3 20h18M4 20 6.7 9l2.6 11M9.3 20 12 9l2.7 11M14.7 20l2.6-11L20 20',
+  mender: 'M13.6 4.2l6.2 6.2-2.8 2.8L10.8 7zM12.6 8.8 4 17.4 6.6 20l8.6-8.6',
+  hunter: 'M12 18.5a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13zM12 2.5v5.5M12 16v5.5M2.5 12H8M16 12h5.5',
+  freeroll: 'M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5',
+  chill: 'M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9M9.4 4.4 12 7l2.6-2.6M9.4 19.6 12 17l2.6 2.6',
+  spectrum: 'M7.5 3.5 11 9.7H4zM17 9.7a3.1 3.1 0 1 0 0-6.2 3.1 3.1 0 0 0 0 6.2zM4.5 14.5h6v6h-6zM17 13.2l3.7 4.2-3.7 4.2-3.7-4.2z',
+  // menu
+  send: 'M21 3 10.5 13.5M21 3l-6.6 18-3.9-7.5L3 9.6z',
+  star: 'M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 16.9l-5.4 3 1.1-6.1L3.2 9.6l6.1-.8z',
+  book: 'M12 6.5C10 5 7 4.5 3.5 4.7v13.6c3.5-.2 6.500.3 8.500 1.800 2-1.500 5-2 8.500-1.800V4.700C17 4.500 14 5 12 6.500zM12 6.500v13.600',
+  sound: 'M4 9.500h3.500L12 5.500v13l-4.500-4H4zM15.500 9.200a4 4 0 0 1 0 5.600M18 6.600a7.600 7.600 0 0 1 0 10.800',
+  mute: 'M4 9.500h3.500L12 5.500v13l-4.500-4H4zM16 9.500l5 5M21 9.500l-5 5',
+  install: 'M12 3.500v11.500M7.500 10.800 12 15.300l4.500-4.500M4.500 19.500h15',
+  update: 'M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5',
+  trash: 'M4.500 6.500h15M9.500 6.500V4h5v2.500M6.500 6.500l1 14h9l1-14M10.300 10.500v6M13.700 10.500v6',
+  home: 'M4 11l8-7 8 7v9.500h-5.500V14h-5v6.500H4z',
+  go: 'M9.500 5.500l6.500 6.500-6.500 6.500',
 };
-const coin = (c, x, y, r) => { dot(c, x, y, r, FILL.circ); c.fillStyle = INK; c.beginPath(); [[0.12, -0.68], [-0.46, 0.11], [-0.08, 0.11], [-0.16, 0.68], [0.45, -0.14], [0.06, -0.14]].forEach(([a, b]) => c.lineTo(x + a * r, y + b * r)); c.closePath(); c.fill(); };
-const arrowUp = (c, x, y, h, col) => { line(c, x, y + h, x, y, col, 9); line(c, x - 13, y + 13, x, y, col, 9); line(c, x + 13, y + 13, x, y, col, 9); };
-const plate = (c, x, y, w, h, fill, r = 5) => { c.fillStyle = fill; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
-// One picture for each upgrade.
-Object.assign(ICONS, {
-  power(c) { piece(c, { t: 'tri', l: 1 }, 34, 54, 25, false); arrowUp(c, 78, 22, 56, FILL.tri); },
-  bounty(c) { coin(c, 36, 52, 29); arrowUp(c, 82, 22, 56, FILL.sq); },
-  core(c) { for (const [x, y, w] of [[8, 24, 38], [51, 24, 41], [8, 43, 20], [33, 43, 36], [74, 43, 18], [8, 62, 38], [51, 62, 41]]) plate(c, x, y, w, 15, INK, 3); },
-  rows(c) { for (let r = 0; r < 3; r++) for (let q = 0; q < 3; q++) plate(c, 14 + q * 25, 10 + r * 21 + (r === 2 ? 5 : 0), 21, 17, r === 2 ? FILL.sq : '#B4C0D2'); line(c, 50, 80, 50, 96, FILL.sq, 6); line(c, 42, 88, 58, 88, FILL.sq, 6); },
-  cards(c) { [['tri', 6], ['circ', 36]].forEach(([t, x]) => { plate(c, x, 26, 27, 48, '#fff', 7); c.strokeStyle = INK; c.lineWidth = 3; c.stroke(); piece(c, { t, l: 1 }, x + 13.5, 50, 8, false); }); plate(c, 67, 26, 27, 48, FILL.sq, 7); line(c, 80.5, 41, 80.5, 59, '#fff', 5); line(c, 71.5, 50, 89.5, 50, '#fff', 5); },
-  crit(c) { c.fillStyle = FILL.circ; c.beginPath(); for (let i = 0; i < 20; i++) { const a = i * Math.PI / 10, r = i % 2 ? 33 : 47; c.lineTo(50 + Math.cos(a) * r, 50 + Math.sin(a) * r); } c.closePath(); c.fill(); c.fillStyle = INK; c.font = `800 34px ${font()}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('x3', 50, 52); },
-  night(c) { c.fillStyle = FILL.hex; c.beginPath(); c.arc(42, 46, 34, 0.35, 4.6); c.arc(56, 34, 27, 4.1, 0.95, true); c.closePath(); c.fill(); coin(c, 70, 66, 22); },
-});
-const GEM = '<svg class="gem" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 1.5 20 12l-8 10.5L4 12z"/><path d="M12 1.5 15 12l-3 10.5L9 12z"/></svg>';
-function line(c, x, y, u, v, col, w) { c.strokeStyle = col; c.lineWidth = w; c.lineCap = 'round'; c.beginPath(); c.moveTo(x, y); c.lineTo(u, v); c.stroke(); c.lineCap = 'butt'; }
-function ring(c, x, y, r, col, w) { c.strokeStyle = col; c.lineWidth = w; c.beginPath(); c.arc(x, y, r, 0, TAU); c.stroke(); }
-function dot(c, x, y, r, col) { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, TAU); c.fill(); }
-function bar(c, x, y, w, col) { c.fillStyle = col; c.beginPath(); c.roundRect(x, y, w, 10, 5); c.fill(); }
-
+const glyph = k => `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPH[k]}"/></svg>`;
+// The same header for every sheet: title, a short line, an optional extra, and a close button.
+const bar = (title, line, extra = '') => `<div class="bar"><div><h2>${title}</h2>${line ? `<p>${line}</p>` : ''}</div>${extra || '<i></i>'}<button class="x" data-do="close" aria-label="Close">${glyph('close')}</button></div>`;
 function choosePerk() {
   const owed = Core.perksOwed(s);
   if (!owed) return close();
-  show(`<h2>Choose a perk</h2><p>${owed > 1 ? `You have ${owed} to choose, one for each boss you beat. ` : ''}It lasts forever, and you can't swap it later.</p>
-    <div class="perks">${Core.perkChoices(s).map((k, i) => `<button class="perk" data-perk="${k}" style="animation-delay:${0.12 + i * 0.09}s"><canvas data-icon="${k}"></canvas><span><b>${Core.PERKS[k].name}</b>${Core.PERKS[k].text}</span></button>`).join('')}</div>`);
+  show(`${bar('Choose a perk', owed > 1 ? `${owed} to choose. Each one is permanent.` : "Pick what suits your board. It's permanent.")}
+    <div class="ups">${Core.perkChoices(s).map((k, i) => `<button class="perk" data-perk="${k}" style="animation-delay:${0.1 + i * 0.07}s">${glyph(k)}<span><b>${Core.PERKS[k].name}</b>${Core.PERKS[k].text}</span></button>`).join('')}</div>`, 'sheet');
 }
 function takePerk(btn) {
   const k = btn.dataset.perk;
@@ -728,19 +733,17 @@ function takePerk(btn) {
   });
 }
 function perkList() {
-  const all = Object.keys(Core.PERKS).length;
-  show(`<h2>Your perks</h2><p>${s.perks.length ? s.perks.length === all ? `All ${all} collected.` : `${s.perks.length} of ${all}. Beat a new boss to choose another.` : 'None yet. Beat a boss to choose your first.'}</p>
-    ${s.perks.map(k => `<div class="guide"><canvas data-icon="${k}"></canvas><div><b>${Core.PERKS[k].name}.</b> ${Core.PERKS[k].text}</div></div>`).join('')}
-    <div class="stack"><button data-do="close">Done</button></div>`);
+  const all = Object.keys(Core.PERKS).length, n = s.perks.length;
+  show(`${bar('Your perks', `${n} of ${all}`)}<div class="ups">${s.perks.map(k => `<div class="perk">${glyph(k)}<span><b>${Core.PERKS[k].name}</b>${Core.PERKS[k].text}</span></div>`).join('')}</div>
+    ${n < all ? `<p class="hint">${n ? 'Beat the next new boss to choose another.' : 'Beat your first boss to choose a perk.'}</p>` : ''}`, 'sheet');
 }
 
 /* ---------- evolution ---------- */
 let growing = -1;
 function askForm(cell) {
   const p = s.board[cell]; growing = cell;
-  show(`<h2>Evolve your ${Core.TYPES[p.t].name.toLowerCase()}</h2><p>It reached level ${p.l}. Choose its form. You can't change it later, and it keeps the form as it levels up.</p>
-    <div class="perks">${['a', 'b'].map((f, i) => `<button class="perk" data-form="${f}" style="animation-delay:${0.12 + i * 0.09}s"><canvas data-evo="${p.t}${f}"></canvas><span><b>${Core.FORMS[p.t][f].name}</b>${Core.FORMS[p.t][f].text}</span></button>`).join('')}</div>
-    <div class="stack"><button data-do="close">Decide later</button></div>`);
+  show(`${bar(`Evolve your ${Core.TYPES[p.t].name.toLowerCase()}`, "It keeps this form for good.")}
+    <div class="ups">${['a', 'b'].map((f, i) => `<button class="perk" data-form="${f}" style="animation-delay:${0.1 + i * 0.07}s"><canvas data-evo="${p.t}${f}"></canvas><span><b>${Core.FORMS[p.t][f].name}</b>${Core.FORMS[p.t][f].text}</span></button>`).join('')}</div>`, 'sheet');
 }
 function takeForm(btn) {
   const cell = growing, p = s.board[cell];
@@ -817,12 +820,12 @@ addEventListener('hashchange', () => { if (ready) openLink(); });
 /* ---------- dialogs ---------- */
 let toastT;
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 2600); }
-function show(html) {
+function show(html, kind = '') {
+  $('modal').className = kind;
   const y = $('modal').hidden ? 0 : $('card').scrollTop;
   $('card').innerHTML = html; $('modal').hidden = false; $('card').scrollTop = y;
   for (const c of $('card').querySelectorAll('canvas[data-shape]')) { c.width = c.height = 144; piece(c.getContext('2d'), { t: c.dataset.shape, l: 1 }, 72, 72, 46, false); }
   for (const c of $('card').querySelectorAll('canvas[data-foe]')) { c.width = c.height = 144; enemy(c.getContext('2d'), c.dataset.foe, 72, 72, c.dataset.foe in Core.BOSSES ? 42 : 38); }
-  for (const c of $('card').querySelectorAll('canvas[data-icon]')) { c.width = c.height = 200; const g = c.getContext('2d'); g.scale(2, 2); ICONS[c.dataset.icon](g); }
   for (const c of $('card').querySelectorAll('canvas[data-evo]')) { c.width = c.height = 200; piece(c.getContext('2d'), { t: c.dataset.evo.slice(0, -1), f: c.dataset.evo.slice(-1), l: Core.EVOLVE }, 92, 112, 58); }
   for (const c of $('card').querySelectorAll('canvas[data-board]')) {
     const st = Core.readChallenge(c.dataset.board), rows = Core.rowsOf(st), g = c.getContext('2d'); c.width = COLS * 96; c.height = rows * 96;
@@ -831,30 +834,31 @@ function show(html) {
   $('card').focus({ preventScroll: true });
 }
 function close() { $('modal').hidden = true; refresh(); if (waiting !== null && !battle) openLink(); }
-function upgrades() {
-  show(`<h2>Upgrades</h2><p class="purse">${GEM}<b>${fmt(s.shards)}</b> shards to spend. These last forever.</p><div class="ups">${Object.entries(Core.UPGRADES).map(([k, u]) => {
-    const l = s.up[k], max = l >= u.max, c = max ? 0 : u.cost(l);
-    return `<div class="up"><canvas data-icon="${k}"></canvas><div><b>${u.name}</b><span>${u.value(l)}${max ? '' : ` <i>→</i> <em>${u.value(l + 1)}</em>`}</span></div><button data-up="${k}" aria-label="${max ? `${u.name}, fully upgraded` : `Buy ${u.name}: ${u.text(l + 1)}, for ${fmt(c)} shards`}" ${max || s.shards < c ? 'disabled' : ''}>${max ? 'Max' : `${GEM}${fmt(c)}`}</button></div>`;
-  }).join('')}</div><div class="stack"><button data-do="close">Done</button></div>`);
+function upgrades(bought) {
+  show(`${bar('Upgrades', 'Yours forever', `<div class="purse" aria-label="${fmt(s.shards)} shards">${glyph('gem')}<b>${fmt(s.shards)}</b></div>`)}
+    <div class="ups">${Object.entries(Core.UPGRADES).map(([k, u]) => {
+    const l = s.up[k], max = l >= u.max, c = max ? 0 : u.cost(l), can = !max && s.shards >= c;
+    return `<div class="up${can ? ' can' : ''}${k === bought ? ' bought' : ''}">${glyph(k)}<div><b>${u.name}</b><span>${u.value(l)}${max ? '' : ` → <em>${u.value(l + 1)}</em>`}</span></div>${max ? '<span class="full">Full</span>' : `<button data-up="${k}" aria-label="${u.text(l + 1)}. Costs ${fmt(c)} shards" ${can ? '' : 'disabled'}>${glyph('gem')}${fmt(c)}</button>`}</div>`;
+  }).join('')}</div>`, 'sheet');
 }
 function menu() {
-  if (s.ch) return show(`<h2>Challenge</h2><p>${s.ch.target ? `Your friend held ${tally(s.ch.target)}. ` : ''}You have held ${tally(s.ch.waves * 100)} so far.</p>
-    <div class="stack"><button class="primary" data-do="close">Resume</button><button data-duel="${duel.code}">Start again</button><button data-do="sound">Sound: ${s.sound ? 'on' : 'off'}</button><button data-do="leaveDuel">Back to my game</button></div>`);
-  show(`<h2>Facet</h2><p>Furthest: sector ${Core.sectorOf(s.top)}, wave ${s.top % Core.WAVES + 1}. Progress saves by itself on this device. Version ${VERSION}.</p>
-    <div class="stack"><button class="primary" data-do="close">${battle ? 'Resume' : 'Play'}</button><button data-do="challengeIntro">Challenge a friend</button><button data-do="perkList">Your perks</button><button data-do="guide">Shapes and enemies</button>
-    <button data-do="sound">Sound: ${s.sound ? 'on' : 'off'}</button>${canInstall() ? '<button data-do="install">Install app</button>' : ''}
-    ${newer ? '<button data-do="update">Update to the new version</button>' : '<button data-do="check">Check for updates</button>'}
-    <button data-do="wipe">Start over</button></div>`);
+  const row = (icon, label, act, note = '') => `<button class="item" ${act}>${glyph(icon)}<b>${label}</b><span>${note}</span></button>`;
+  const sound = row(s.sound ? 'sound' : 'mute', 'Sound', 'data-do="sound"', s.sound ? 'On' : 'Off');
+  if (s.ch) return show(`${bar('Challenge', `You: ${tally(s.ch.waves * 100)}${s.ch.target ? `. Friend: ${tally(s.ch.target)}` : ''}`)}
+    <div class="ups">${row('update', 'Start again', `data-duel="${duel.code}"`)}${sound}${row('home', 'Back to my game', 'data-do="leaveDuel"')}</div>`, 'sheet');
+  show(`${bar('Facet', `Furthest: ${place(s.top)}`)}<div class="ups">
+    ${row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${row('star', 'Your perks', 'data-do="perkList"', `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${sound}
+    ${canInstall() ? row('install', 'Install app', 'data-do="install"') : ''}${newer ? row('update', 'Update now', 'data-do="update"', 'New version') : row('update', 'Check for updates', 'data-do="check"', VERSION)}${row('trash', 'Start over', 'data-do="wipe"')}</div>
+    <p class="hint">Saved on this device after every wave.</p>`, 'sheet');
 }
 function guide() {
-  const open = Core.unlocked(s), entry = ([k, E]) => `<div class="guide"><canvas data-foe="${k}"></canvas><div><b>${E.name}.</b> ${E.text}</div></div>`;
-  show(`<h2>Your shapes</h2>${Object.entries(Core.TYPES).map(([k, T]) => `<div class="guide"><canvas data-shape="${k}"></canvas><div><b>${T.name}.</b> ${open.includes(k) ? T.text : `Unlocks in sector ${T.sector}.`}</div></div>`).join('')}
-    <h2 style="margin-top:24px">Enemies</h2>${Object.entries(Core.ENEMIES).filter(([k]) => k !== 'boss').map(entry).join('')}
-    <h2 style="margin-top:24px">Bosses</h2><p>One at the end of each sector, taking turns. They switch columns as they come, and one breach ends the wave.</p>${Object.entries(Core.BOSSES).map(entry).join('')}
-    <div class="stack"><button data-do="close">Done</button></div>`);
+  const open = Core.unlocked(s), entry = ([k, E]) => `<div class="perk"><canvas data-foe="${k}"></canvas><span><b>${E.name}</b>${E.text}</span></div>`;
+  show(`${bar('Shapes and enemies', '')}<div class="ups">${Object.entries(Core.TYPES).map(([k, T]) => `<div class="perk"><canvas data-shape="${k}"></canvas><span><b>${T.name}</b>${open.includes(k) ? T.text : `Unlocks in sector ${T.sector}.`}</span></div>`).join('')}</div>
+    <h3>Enemies</h3><div class="ups">${Object.entries(Core.ENEMIES).filter(([k]) => k !== 'boss').map(entry).join('')}</div>
+    <h3>Bosses</h3><p class="hint">One ends each sector. They switch columns, and one breach ends the wave.</p><div class="ups">${Object.entries(Core.BOSSES).map(entry).join('')}</div>`, 'sheet');
 }
 const DO = {
-  close, upgrades, guide, choosePerk, perkList, update, challengeIntro, leaveDuel, sendDuel, duelBack: () => duelOver(),
+  close, upgrades: () => upgrades(), guide, choosePerk, perkList, update, challengeIntro, leaveDuel, sendDuel, duelBack: () => duelOver(),
   async check() { const r = await checkUpdate(); if (r === null) toast("Couldn't check. Are you online?"); else if (r) menu(); else toast('You have the latest version'); },
   sound() { s.sound = !s.sound; wake(); store(); menu(); },
   wipe() { show('<h2>Start over?</h2><p>This erases your board, shards, upgrades and perks for good.</p><div class="stack"><button class="primary" data-do="close">Keep my progress</button><button data-do="wipeYes">Erase everything</button></div>'); },
@@ -871,7 +875,7 @@ $('modal').addEventListener('click', e => {
   if (b.dataset.perk) takePerk(b);
   else if (b.dataset.form) takeForm(b);
   else if (b.dataset.duel) enterDuel(b.dataset.duel);
-  else if (b.dataset.up && Core.buyUpgrade(s, b.dataset.up)) { tone(523, 0.3, 'triangle', 0.14, 1046); buzz(15); store(); layout(); refresh(); upgrades(); }
+  else if (b.dataset.up && Core.buyUpgrade(s, b.dataset.up)) { tone(523, 0.3, 'triangle', 0.14, 1046); buzz(15); store(); layout(); refresh(); upgrades(b.dataset.up); }
   else if (b.dataset.do) DO[b.dataset.do]();
 });
 addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('modal').hidden) menu(); else if (!(s.ch && !battle && s.hp <= 0)) close(); } });
@@ -912,7 +916,7 @@ cv.addEventListener('pointerup', e => {
 cv.addEventListener('pointercancel', () => { if (drag && drag.src.cell !== undefined && drag.moved) Object.assign(vis[drag.src.cell], { x: drag.rx, y: drag.ry }); drag = null; refresh(); });
 
 $('fightBtn').onclick = fight;
-$('upBtn').onclick = () => { picked = null; upgrades(); };
+$('upBtn').onclick = () => { picked = null; refresh(); upgrades(); };
 $('menuBtn').onclick = menu;
 $('leaveBtn').onclick = leaveDuel;
 $('rerollBtn').onclick = () => { wake(); picked = null; if (Core.reroll(s)) { cards.fresh = true; tone(300, 0.1, 'triangle', 0.1, 450); store(); refresh(); } };

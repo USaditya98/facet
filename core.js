@@ -1,7 +1,7 @@
 'use strict';
 /* Game rules only: no drawing, no DOM. Shared by the app and tools/simulate.js. */
 const Core = (() => {
-  const VERSION = '1.6'; // set by tools/release.js; must match ui.js
+  const VERSION = '1.7'; // set by tools/release.js; must match ui.js
   const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 40, EVOLVE = 10;
 
   const TYPES = {
@@ -39,12 +39,12 @@ const Core = (() => {
   const SHIELD = 14;
   const UPGRADES = {
     power: { name: 'Damage', value: l => `+${l * 12}%`, max: 60, cost: l => Math.ceil(3 * 1.35 ** l), text: l => `All damage +${l * 12}%` },
-    bounty: { name: 'Energy earned', value: l => `+${l * 10}%`, max: 60, cost: l => Math.ceil(3 * 1.4 ** l), text: l => `Energy earned +${l * 10}%` },
-    core: { name: 'Wall strength', value: l => `${10 + l * 3}`, max: 10, cost: l => Math.ceil(2 * 1.5 ** l), text: l => `Wall strength ${10 + l * 3}` },
-    rows: { name: 'Board rows', value: l => `${3 + l}`, max: 2, cost: l => [10, 45][l], text: l => `Board has ${3 + l} rows` },
-    cards: { name: 'Shapes to pick from', value: l => `${3 + l}`, max: 1, cost: () => 15, text: l => `${3 + l} shapes on offer` },
-    crit: { name: 'Triple damage chance', value: l => `${l * 3}%`, max: 10, cost: l => Math.ceil(4 * 1.5 ** l), text: l => `${l * 3}% chance of triple damage` },
-    night: { name: 'Earn while away', value: l => `${4 + l * 2} hours`, max: 5, cost: l => Math.ceil(3 * 1.6 ** l), text: l => `Energy builds up for ${4 + l * 2} hours while away` },
+    bounty: { name: 'Energy', value: l => `+${l * 10}%`, max: 60, cost: l => Math.ceil(3 * 1.4 ** l), text: l => `Energy earned +${l * 10}%` },
+    core: { name: 'Wall', value: l => `${10 + l * 3}`, max: 10, cost: l => Math.ceil(2 * 1.5 ** l), text: l => `Wall strength ${10 + l * 3}` },
+    rows: { name: 'Rows', value: l => `${3 + l}`, max: 2, cost: l => [10, 45][l], text: l => `Board has ${3 + l} rows` },
+    cards: { name: 'Choices', value: l => `${3 + l}`, max: 1, cost: () => 15, text: l => `${3 + l} shapes on offer` },
+    crit: { name: 'Triple hits', value: l => `${l * 3}%`, max: 10, cost: l => Math.ceil(4 * 1.5 ** l), text: l => `${l * 3}% chance of triple damage` },
+    night: { name: 'Away time', value: l => `${4 + l * 2}h`, max: 5, cost: l => Math.ceil(3 * 1.6 ** l), text: l => `Energy builds up for ${4 + l * 2} hours while away` },
   };
 
   // One is chosen after each boss. "sector" is the earliest sector it can be offered in.
