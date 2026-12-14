@@ -1,0 +1,21 @@
+<!doctype html><meta charset="utf-8"><title>Share picture: open at 1200 x 630 and capture as share.png</title>
+<style>body{margin:0;width:1200px;height:630px;overflow:hidden}</style><canvas width="1200" height="630"></canvas>
+<script>
+// The main parts sit in the middle 630 pixels, because some apps crop link pictures to a square.
+const c = document.querySelector('canvas').getContext('2d'), T = Math.PI * 2, INK = '#1B2236', FONT = '"Avenir Next","Segoe UI Variable Display","Segoe UI",sans-serif';
+const tile = (x, y, w, h, r, f) => { c.fillStyle = f; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
+const poly = (x, y, r, n, a) => { c.beginPath(); for (let i = 0; i < n; i++) c.lineTo(x + Math.cos(a + i * T / n) * r, y + Math.sin(a + i * T / n) * r); c.closePath(); };
+const path = (t, x, y, r) => t === 'tri' ? poly(x, y + r * .14, r, 3, -T / 4) : t === 'sq' ? poly(x, y, r * 1.02, 4, T / 8) : t === 'dia' ? poly(x, y, r * .98, 4, 0) : t === 'hex' ? poly(x, y, r * .92, 6, 0) : (c.beginPath(), c.arc(x, y, r * .9, 0, T));
+const FILL = { tri: '#F0503C', circ: '#FFB31A', sq: '#14A06F', dia: '#2F7BEF', hex: '#8B4BE0' };
+function shape(t, n, x, y, r) {
+  c.lineJoin = 'round'; path(t, x, y, r); c.strokeStyle = c.fillStyle = FILL[t]; c.lineWidth = r * .28; c.stroke(); c.fill();
+  c.fillStyle = t === 'circ' ? INK : '#fff'; c.font = `800 ${r * .98}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(n, x, y + (t === 'tri' ? r * .24 : r * .05));
+}
+c.fillStyle = '#DCE4EF'; c.fillRect(0, 0, 1200, 630);
+for (let i = 0; i < 9; i++) { const x = 17 + i * 131; tile(x, -20, 121, 428, 20, '#E9EEF6'); tile(x, 444, 121, 121, 24, '#F4F7FB'); tile(x, 575, 121, 121, 24, '#F4F7FB'); }
+tile(17, 418, 1169, 15, 7.5, INK);
+c.fillStyle = INK; for (const [x, y, k] of [[77, 120, 0], [208, 232, 2], [1125, 96, 1], [994, 250, 0], [77, 300, 2], [1125, 320, 2]]) { k === 1 ? poly(x, y, 38, 4, T / 8) : k === 2 ? poly(x, y, 22, 3, T / 4) : (c.beginPath(), c.arc(x, y, 24, 0, T)); c.fill(); }
+c.textAlign = 'center'; c.textBaseline = 'alphabetic'; c.font = `800 178px ${FONT}`; c.fillText('Facet', 600, 232);
+c.font = `600 41px ${FONT}`; c.fillStyle = '#56607A'; c.fillText('Merge shapes. Plan your board.', 600, 305); c.fillText('Hold the wall.', 600, 358);
+['hex', 'sq', 'tri', 'circ', 'dia', 'sq', 'tri', 'circ', 'hex'].forEach((t, i) => shape(t, [4, 3, 6, 8, 9, 7, 5, 4, 2][i], 77.5 + i * 131, 504, 37));
+</script>
