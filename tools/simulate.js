@@ -2,7 +2,7 @@
 // "planner" rearranges the board for each wave; "careless" buys and merges but never plans.
 const C = require('../core.js');
 
-const ATT = new Set(['tri', 'circ', 'dia', 'pent']);
+const ATT = new Set(['tri', 'circ', 'dia', 'pent', 'rocket', 'blizzard', 'laser', 'launcher']);
 function mergeAll(s, n) {
   for (let again = true; again;) {
     again = false;
@@ -52,6 +52,11 @@ function arrange(s) {
     s.board[b] = p;
   }
 }
+// Fuse some of the pairs that can be fused. chance: 0 = never, 1 = always
+function fuseSome(s, rand, chance = 0.4) {
+  const n = C.rowsOf(s) * C.COLS;
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (C.fusionOf(s.board[i], s.board[j]) && rand() < chance) C.fuse(s, i, j);
+}
 // forms: undefined = random, 'a' or 'b' = always that one, '' = never evolve
 const grow = (s, rand, forms) => s.board.forEach((p, i) => { while (forms !== '' && C.canEvolve(p)) C.evolve(s, i, forms || 'abc'[Math.floor(rand() * 3)]); });
 // only: undefined = random perks, [] = none, ['twin'] = just that one
@@ -64,7 +69,7 @@ function play(planner, seed, limit, only, goal = 80, forms, mode = 'normal') {
     for (const k of ['rows', 'cards', 'power', 'bounty', 'crit', 'core']) while (C.buyUpgrade(s, k, rand)) ;
     if (!only) while (C.perksOwed(s)) { const q = C.perkChoices(s); C.takePerk(s, q[Math.floor(rand() * q.length)]); }
     shop(s, rand, planner);
-    grow(s, rand, forms);
+    grow(s, rand, forms); fuseSome(s, rand, play.fuse);
     if (planner) arrange(s);
     const sec = C.sectorOf(s.top) - 1, b = C.startBattle(s, rand);
     while (!b.over) { C.step(s, b, 1 / 30); b.ev.length = 0; if (b.t > 300) throw Error('battle never ends at wave ' + s.w); }
@@ -74,7 +79,7 @@ function play(planner, seed, limit, only, goal = 80, forms, mode = 'normal') {
   }
   return { top: s.top, n, secs, fights, losses, board: s.board.map(p => p ? p.t + p.l : '-').join(' ') };
 }
-if (require.main !== module) { module.exports = { play, shop, arrange }; return; }
+if (require.main !== module) { module.exports = { play, shop, arrange, fuseSome }; return; }
 for (const planner of [true, false]) {
   const runs = Array.from({ length: 12 }, (_, i) => play(planner, i + 1, 600)), avg = f => (runs.reduce((a, r) => a + f(r), 0) / runs.length).toFixed(1);
   console.log(planner ? '\nPLANNER' : '\nCARELESS', 'waves cleared', avg(r => r.top), '| fights', avg(r => r.n), '| battle minutes', avg(r => r.secs / 60));

@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '2.4'; // set by tools/release.js, together with version.json
+const VERSION = '2.5'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -28,6 +28,9 @@ function paint(k) {
 }
 paint('day');
 const FILL = { tri: '#F0503C', circ: '#FFB31A', sq: '#14A06F', dia: '#2F7BEF', hex: '#8B4BE0', pent: '#D6488C' };
+const KINDS = Object.keys(FILL); // confetti uses the six basic colours
+for (const k in Core.TYPES) if (Core.TYPES[k].from) FILL[k] = FILL[Core.TYPES[k].from[0]];
+const pair = t => (Core.TYPES[t].from || [t, t]).map(k => FILL[k]);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const COLS = Core.COLS;
@@ -151,11 +154,26 @@ function path(c, t, x, y, r) {
   else if (t === 'circ') { c.beginPath(); c.arc(x, y, r * 0.9, 0, TAU); }
   else if (t === 'sq') poly(c, x, y, r * 1.02, 4, Math.PI / 4);
   else if (t === 'dia') poly(c, x, y, r * 0.98, 4, 0);
+  else if (t === 'rocket') { c.beginPath(); c.moveTo(x, y - r * 1.15); c.bezierCurveTo(x + r * 0.8, y - r * 0.45, x + r * 0.75, y + r * 0.3, x + r * 0.62, y + r * 0.6); c.lineTo(x + r * 1.0, y + r * 0.95); c.lineTo(x - r * 1.0, y + r * 0.95); c.lineTo(x - r * 0.62, y + r * 0.6); c.bezierCurveTo(x - r * 0.75, y + r * 0.3, x - r * 0.8, y - r * 0.45, x, y - r * 1.15); c.closePath(); }
+  else if (t === 'blizzard') { c.beginPath(); for (let i = 0; i < 12; i++) { const a = -Math.PI / 2 + i * TAU / 12, q = i % 2 ? r * 0.74 : r * 1.1; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.closePath(); }
+  else if (t === 'laser') { c.beginPath(); c.moveTo(x, y - r * 1.2); c.lineTo(x + r * 0.8, y - r * 0.1); c.lineTo(x + r * 0.5, y + r * 0.95); c.lineTo(x - r * 0.5, y + r * 0.95); c.lineTo(x - r * 0.8, y - r * 0.1); c.closePath(); }
+  else if (t === 'launcher') { c.beginPath(); c.moveTo(x - r * 0.42, y - r * 1.05); c.lineTo(x + r * 0.42, y - r * 1.05); c.lineTo(x + r * 0.5, y - r * 0.35); c.lineTo(x + r, y + r * 0.1); c.lineTo(x + r * 0.7, y + r * 0.95); c.lineTo(x - r * 0.7, y + r * 0.95); c.lineTo(x - r, y + r * 0.1); c.lineTo(x - r * 0.5, y - r * 0.35); c.closePath(); }
+  else if (t === 'bank') poly(c, x, y, r * 1.06, 8, Math.PI / 8);
   else if (t === 'pent') poly(c, x, y + r * 0.05, r * 0.98, 5, -Math.PI / 2);
   else poly(c, x, y, r * 0.92, 6, 0);
 }
 function piece(c, p, x, y, r, number = true) {
   if (r <= 0) return;
+  if (Core.fused(p)) {
+    const [left, right] = pair(p.t);
+    path(c, p.t, x, y, r); c.lineJoin = 'round'; c.strokeStyle = INK; c.lineWidth = r * 0.46; c.stroke();
+    path(c, p.t, x, y, r); c.save(); c.clip(); c.fillStyle = left; c.fillRect(x - r * 1.5, y - r * 1.5, r * 1.5, r * 3); c.fillStyle = right; c.fillRect(x, y - r * 1.5, r * 1.5, r * 3);
+    c.fillStyle = 'rgba(255,255,255,.2)'; c.beginPath(); c.ellipse(x, y - r * 0.75, r * 0.95, r * 0.6, 0, 0, TAU); c.fill(); c.restore();
+    if (!number) return;
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `800 ${r * 0.94}px ${font()}`; c.lineWidth = r * 0.3; c.strokeStyle = DARK; c.lineJoin = 'round';
+    const low = y + r * (p.t === 'rocket' || p.t === 'laser' ? 0.22 : 0.1); c.strokeText(p.l, x, low); c.fillStyle = '#fff'; c.fillText(p.l, x, low);
+    return;
+  }
   if (p.f) { path(c, p.t, x, y, r); c.strokeStyle = INK; c.lineJoin = 'round'; c.lineWidth = r * 0.56; c.stroke(); } // evolved shapes have a dark rim
   path(c, p.t, x, y, r);
   c.fillStyle = c.strokeStyle = FILL[p.t]; c.lineJoin = 'round'; c.lineWidth = r * 0.28; c.stroke(); c.fill();
@@ -250,6 +268,11 @@ function pose(p, x, y, r, o = {}) {
 }
 
 function aura(p, x, y, r, i) {
+  if (Core.fused(p)) {
+    const [left, right] = pair(p.t), a = calm ? 0 : real * 1.3 + i; cx.lineWidth = r * 0.16; cx.lineCap = 'round';
+    for (const [col, q] of [[left, 0], [right, Math.PI]]) { cx.globalAlpha = 0.75; cx.strokeStyle = col; cx.beginPath(); cx.arc(x, y, r * 1.62, a + q, a + q + 1.9); cx.stroke(); }
+    cx.globalAlpha = 1; cx.lineCap = 'butt'; return;
+  }
   const n = Core.stage(p); if (n < 2) return;
   const a = calm ? 0 : real * 0.9 + i;
   if (n > 3) { cx.globalAlpha = 0.3; cx.fillStyle = FILL[p.t]; for (let q = 0; q < 8; q++) { cx.save(); cx.translate(x, y); cx.rotate(a * 0.6 + q * TAU / 8); cx.beginPath(); cx.moveTo(-r * 0.16, -r * 1.1); cx.lineTo(r * 0.16, -r * 1.1); cx.lineTo(0, -r * 1.85); cx.closePath(); cx.fill(); cx.restore(); } }
@@ -262,12 +285,18 @@ let fx = [], glare = 0;
 const spawnFx = (k, life, o) => { if (fx.length < 60) fx.push({ k, age: 0, life, ...o }); };
 const crooked = (x, y, u, v, wild = 13) => { const n = 7, pts = [[x, y]]; for (let i = 1; i < n; i++) pts.push([x + (u - x) * i / n + (Math.random() - 0.5) * wild * 2, y + (v - y) * i / n + (Math.random() - 0.5) * wild]); pts.push([u, v]); return pts; };
 function trace(pts, col, w) { cx.strokeStyle = col; cx.lineWidth = w; cx.lineJoin = cx.lineCap = 'round'; cx.beginPath(); pts.forEach(([x, y], i) => i ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.stroke(); cx.lineCap = 'butt'; }
+const u2 = q => (1 - q) * 2.2;
 function drawFx() {
   for (const f of fx) {
     const q = clamp(f.age / f.life, 0, 1), u = 1 - q; if (f.age < 0) continue;
     if (f.k === 'bolt') { cx.globalAlpha = u; trace(f.pts, f.c, f.w * 2.4 * u + 1); trace(f.pts, '#fff', f.w * u + 0.5); }
     else if (f.k === 'streak') { const h = clamp(q * 1.6, 0, 1), t = clamp(q * 1.6 - 0.6, 0, 1), P = k => [f.x + (f.u - f.x) * k, f.y + (f.v - f.y) * k]; cx.globalAlpha = u; trace([P(t), P(h)], f.c, 5); }
     else if (f.k === 'bomb') { const x = f.x + (f.u - f.x) * q, y = f.y + (f.v - f.y) * q - Math.sin(q * Math.PI) * 30; cx.globalAlpha = 1; cx.fillStyle = f.c; cx.beginPath(); cx.arc(x, y, 4.5, 0, TAU); cx.fill(); if (q > 0.85 && !f.hit) { f.hit = true; rings.push({ x: f.u, y: f.v, r: 24, t: 1, c: f.c, w: 5 }); } }
+    else if (f.k === 'laser') {
+      const u = foeX(f.e), w = foeY(f.e.p), j = calm ? 0 : Math.sin(real * 60) * 0.8; cx.globalAlpha = Math.min(1, u2(q));
+      trace([[f.x, f.y], [u + j, w]], FILL.dia, 3 + f.hot * 3.4); trace([[f.x, f.y], [u + j, w]], FILL.tri, 1.6 + f.hot * 1.9); trace([[f.x, f.y], [u + j, w]], '#fff', 0.8 + f.hot * 0.9);
+      cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(u, w, 3 + f.hot * 2.6, 0, TAU); cx.fill();
+    }
     else if (f.k === 'swirl') { cx.globalAlpha = u * 0.8; cx.strokeStyle = f.c; cx.lineWidth = 4 * u + 1; for (let i = 0; i < 3; i++) { const a = i * TAU / 3 + q * 7; cx.beginPath(); cx.arc(f.x, f.y, f.r * (0.35 + u * 0.75) * (1 - i * 0.16), a, a + 1.5); cx.stroke(); } }
     else if (f.k === 'ice') { cx.globalAlpha = u * 0.5; box(f.x - L.w / 2, L.top, L.w, L.fh - 4, 10, '#A9CDFF'); cx.globalAlpha = u; for (let i = 0; i < 7; i++) { const y = L.top + 20 + i * (L.fh - 30) / 7, x = f.x + Math.sin(i * 2.7) * L.w * 0.3; cx.save(); cx.translate(x, y); cx.rotate(q + i); for (let k = 0; k < 3; k++) { cx.rotate(Math.PI / 3); trace([[-7, 0], [7, 0]], '#fff', 2); } cx.restore(); } }
     else if (f.k === 'meteor') {
@@ -321,6 +350,9 @@ function draw() {
     if (active && !mine && Core.same(active, p) && !battle) {
       const q = L.w - 4 + Math.sin(real * 7) * 3, qh = q - L.w + L.s;
       cx.lineWidth = 4; cx.strokeStyle = FILL[p.t]; cx.beginPath(); cx.roundRect(x - q / 2, y - qh / 2, q, qh, 11); cx.stroke();
+    }
+    if (active && !mine && !battle && activeSrc.cell !== undefined && Core.fusionOf(active, p)) {
+      cx.lineWidth = 4; cx.setLineDash([11, 7]); cx.lineDashOffset = calm ? 0 : -real * 34; cx.strokeStyle = INK; cx.beginPath(); cx.roundRect(x - L.w / 2 + 3, y - L.s / 2 + 3, L.w - 6, L.s - 6, 11); cx.stroke(); cx.setLineDash([]);
     }
     if (picked && picked.cell === i) { cx.lineWidth = 3; cx.strokeStyle = INK; cx.beginPath(); cx.roundRect(x - L.w / 2 + 1.5, y - L.s / 2 + 1.5, L.w - 3, L.s - 3, 11); cx.stroke(); }
   }
@@ -442,13 +474,15 @@ function drawBattle() {
   }
   for (const h of battle.shots) {
     if (h.echo) continue; // an aftershock goes off where the first blast landed
-    const a = cellAt(h.i), tx = foeX(h.e), ty = foeY(h.e.p), big = h.t === 'circ';
+    const a = cellAt(h.i), tx = foeX(h.e), ty = foeY(h.e.p), big = h.t === 'circ' || h.t === 'blizzard';
     const spot = q => [a.x + (tx - a.x) * q, a.y - L.s * 0.25 + (ty - a.y + L.s * 0.25) * q - (big ? Math.sin(q * Math.PI) * 34 : 0)];
     const q = clamp(h.age / h.life, 0, 1), [x, y] = spot(q);
     cx.strokeStyle = cx.fillStyle = FILL[h.t]; cx.lineCap = 'round';
     for (let i = 3; i > 0; i--) { const [u, v] = spot(Math.max(0, q - i * 0.07)), [u2, v2] = spot(Math.max(0, q - (i - 1) * 0.07)); cx.globalAlpha = 0.5 - i * 0.12; cx.lineWidth = (big ? 12 : 8) - i * 2; cx.beginPath(); cx.moveTo(u, v); cx.lineTo(u2, v2); cx.stroke(); }
     cx.globalAlpha = 1; cx.lineCap = 'butt';
-    cx.beginPath(); cx.arc(x, y, big ? 8 : 5, 0, TAU); cx.fill();
+    if (h.t === 'rocket') { cx.save(); cx.translate(x, y); cx.rotate(Math.atan2(ty - a.y, tx - a.x) + Math.PI / 2); cx.fillStyle = FILL.circ; cx.beginPath(); cx.moveTo(-3.5, 5); cx.lineTo(3.5, 5); cx.lineTo(0, 15 + Math.sin(real * 40) * 3); cx.fill(); cx.fillStyle = FILL.tri; path(cx, 'rocket', 0, 0, 7.5); cx.fill(); cx.restore(); }
+    else if (h.t === 'blizzard') { cx.fillStyle = FILL.dia; path(cx, 'blizzard', x, y, 9); cx.fill(); cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(x, y, 3.5, 0, TAU); cx.fill(); }
+    else { cx.beginPath(); cx.arc(x, y, big ? 8 : 5, 0, TAU); cx.fill(); }
   }
 }
 
@@ -530,7 +564,8 @@ function events() {
       }
       if (v.t === 'tri' && v.f === 'a') { const a = cellAt(v.i); beams.push({ x: a.x, y: a.y - L.s * 0.3, top: y, t: 0.9, w: 0.5, c: FILL.tri }); kicked(v.i, 5); }
       if (real - lastShot > 0.07) { lastShot = real; if (v.t === 'tri') tone(520, 0.05, 'triangle', 0.035, 380); else if (v.t === 'circ') tone(170, 0.12, 'sine', 0.07, 90); else tone(880, 0.09, 'sine', 0.025, 1200); }
-    } else if (v.k === 'blast') { const bx = laneX(v.x); rings.push({ x: bx, y: foeY(v.p), r: L.pw * (v.f === 'a' ? 2.2 : 1.1), t: 1, c: FILL.circ, w: 8 }); burst(bx, foeY(v.p), FILL.circ, 5); }
+    } else if (v.k === 'blast') { const bx = laneX(v.x); rings.push({ x: bx, y: foeY(v.p), r: L.pw * (v.f === 'a' ? 2.2 : v.f === 'blizzard' ? 1.5 : 1.1), t: 1, c: v.f === 'blizzard' ? FILL.dia : v.f === 'rocket' ? FILL.tri : FILL.circ, w: v.f === 'rocket' ? 11 : 8 }); burst(bx, foeY(v.p), FILL.circ, 5);
+      if (v.f === 'blizzard') shards(bx, foeY(v.p), 7, 1, ['#BFD8FF', '#fff', FILL.dia]); if (v.f === 'rocket') shards(bx, foeY(v.p), 6, 1, [FILL.tri, FILL.circ]); }
     else if (v.k === 'hit') { if (!v.burn) v.e.sq = 1; if (v.crit) labels.push({ x, y: y - 14, s: 'x3', t: 0.8, c: FILL.tri, z: 20 }); }
     else if (v.k === 'block') { v.e.guard = 1; burst(x, y - 20, SOFT, 2); if (real - lastShot > 0.05) { lastShot = real; tone(1300, 0.05, 'square', 0.02, 900); } }
     else if (v.k === 'unshield') { shards(x, y, 26, 1.3, [SOFT, INK]); rings.push({ x, y, r: 70, t: 1, c: SOFT, w: 8 }); labels.push({ x: clamp(x, 80, W - 80), y: y < L.top + 80 ? y + 56 : y - 44, s: 'Shield broken', t: 1.2, c: INK, z: 19 }); tone(900, 0.3, 'triangle', 0.12, 200); buzz(25); }
@@ -561,6 +596,10 @@ function events() {
       const bang = n => { rings.push({ x: u, y: w, r: big ? L.pw * 1.7 : L.pw * 0.85, t: 1, c: FILL.pent, w: big ? 12 : 8 }); shards(u, w, (big ? 14 : 7) / n, big ? 1.4 : 1, [FILL.pent, INK]); burst(u, w, FILL.circ, 5); if (real - lastShot > 0.05) { lastShot = real; tone(big ? 95 : 140, big ? 0.3 : 0.18, 'sine', 0.1, 45); } };
       bang(1); if (v.twice) later(0.14, () => bang(2)); if (big) shake = Math.max(shake, 4);
     }
+    else if (v.k === 'laser') {
+      const a = cellAt(v.i); let f = fx.find(q => q.k === 'laser' && q.i === v.i); if (!f) { f = { k: 'laser', i: v.i, life: 0.34 }; fx.push(f); }
+      Object.assign(f, { age: 0, e: v.e, hot: v.hot, x: a.x, y: a.y - L.s * 0.3 }); kicked(v.i, 0.6); if (real - lastShot > 0.09) { lastShot = real; tone(260 + v.hot * 130, 0.1, 'sawtooth', 0.018, 240 + v.hot * 130); }
+    }
     else if (v.k === 'shatter') { shards(x, y, 12, 1.2, [FILL.dia, '#BFD8FF', '#fff']); rings.push({ x, y, r: 48, t: 1, c: FILL.dia, w: 7 }); }
     else if (v.k === 'zero') { const cols = new Set(v.who.map(q => q.col)); for (const q of cols) spawnFx('ice', 1, { x: laneX(q) }); tone(1500, 0.4, 'sine', 0.05, 500); }
     else if (v.k === 'thunder') { glare = calm ? 0 : 0.5; shake = Math.max(shake, 8); for (const q of v.who) spawnFx('bolt', 0.42, { pts: crooked(foeX(q) + 30, L.top, foeX(q), foeY(q.p), 20), c: FILL.hex, w: 4.5 }); tone(95, 0.6, 'sawtooth', 0.12, 40); buzz(30); }
@@ -579,7 +618,7 @@ function events() {
       streakPop.n = streak; streakPop.t = 1.4; streakPop.b = 1;
       if (v.lucky) { labels.push({ x, y: y - 16, s: 'Jackpot x3', t: 1.1, c: INK, z: 17 }); fly(x, y, 5); }
       corpses.push({ k: lookOf(v.e), x, y, r: boss ? 17 : 12, t: 1 });
-      shards(x, y, boss ? 60 : 5, boss ? 2 : 0.8, boss ? [INK, ...Object.values(FILL)] : [INK]);
+      shards(x, y, boss ? 60 : 5, boss ? 2 : 0.8, boss ? [INK, ...KINDS.map(k => FILL[k])] : [INK]);
       rings.push({ x, y, r: boss ? 170 : 24, t: 1, c: INK, w: boss ? 12 : 4 });
       if (v.gain) fly(x, y, boss ? 14 : v.e.k === 'tank' ? 3 : 1);
       for (let i = 0; i < Core.rowsOf(s) * COLS; i++) if (s.board[i] && s.board[i].t === 'sq') kicked(i, 2.5);
@@ -616,7 +655,7 @@ function motion(dt) {
     spring(held, 'z', 'vz', 1.22, 420, 22, Math.min(dt, 0.02));
   }
   const src = held ? held.src : picked, p = src && pieceOf(src), aim = held && cellFrom(held.x, held.y) >= 0 ? cellFrom(held.x, held.y) : src && src.cell !== undefined ? src.cell : -1;
-  const reach = !p ? -1 : p.t === 'circ' ? (Core.form(p) === 'a' ? 2 : 1) : p.t === 'dia' ? ({ b: 1, c: COLS }[Core.form(p)] || 0) : p.t === 'tri' ? (Core.form(p) === 'c' ? 1 : 0) : p.t === 'pent' ? (Core.form(p) === 'a' ? 1 : 0) : -1;
+  const reach = !p ? -1 : p.t === 'circ' ? (Core.form(p) === 'a' ? 2 : 1) : p.t === 'dia' ? ({ b: 1, c: COLS }[Core.form(p)] || 0) : p.t === 'tri' ? (Core.form(p) === 'c' ? 1 : 0) : p.t === 'pent' ? (Core.form(p) === 'a' ? 1 : 0) : p.t === 'rocket' || p.t === 'blizzard' ? 1 : p.t === 'laser' || p.t === 'launcher' ? 0 : -1;
   for (let c = 0; c < COLS; c++) {
     const on = !battle && aim >= 0 && Math.abs(c - aim % COLS) <= reach;
     if (on) glow[c].c = FILL[p.t]; glow[c].a = ease(glow[c].a, on ? 0.24 : 0, 14, dt);
@@ -673,7 +712,7 @@ function finale() {
     if (!s.ch) saved.then(ok => { if (ok) shown.sub += '  ·  Saved'; else toast("Couldn't save. This browser is blocking storage."); });
     (o.boss ? [392, 494, 587, 784, 988] : [392, 494, 587]).forEach((f, i) => tone(f, 0.28, 'triangle', 0.12, f, i * 0.09));
     if (o.shards) later(0.35, () => fly(W / 2, L.top + L.fh * 0.42, Math.min(o.shards, 12), true));
-    if (o.boss) for (let i = 0; i < 4; i++) later(0.15 + i * 0.2, () => shards(60 + i * 93, L.top + 80 + (i % 2) * 60, 22, 1.4, Object.values(FILL)));
+    if (o.boss) for (let i = 0; i < 4; i++) later(0.15 + i * 0.2, () => shards(60 + i * 93, L.top + 80 + (i % 2) * 60, 22, 1.4, KINDS.map(k => FILL[k])));
   } else {
     shake = 16; say('The wall fell', '', '#B3261E', 1.1); tone(220, 0.6, 'sawtooth', 0.1, 60); buzz([50, 50, 90]);
     for (let c = 0; c < COLS; c++) shards(laneX(c), L.wall, 8, 1, [INK, LINE]);
@@ -684,7 +723,8 @@ function finale() {
 
 /* ---------- actions ---------- */
 const pieceOf = src => src.offer !== undefined ? s.offers[src.offer] : s.board[src.cell];
-function tryDrop(src, cell, from) {
+function tryDrop(src, cell, from, plain) {
+  if (!plain && src.cell !== undefined && src.cell !== cell && Core.fusionOf(s.board[src.cell], s.board[cell])) { if (from) Object.assign(vis[src.cell], from); picked = null; refresh(); return askFuse(src.cell, cell); }
   const was = { ...pieceOf(src) }, there = s.board[cell] && { ...s.board[cell] }, best = Math.max(0, ...s.board.map(p => p ? p.l : 0));
   if (!from) from = src.cell !== undefined ? { x: vis[src.cell].x, y: vis[src.cell].y } : { x: cardX(src.offer) + cardW() / 2, y: L.shopY + L.shopH / 2 };
   const r = Core.drop(s, src, cell), v = vis[cell];
@@ -706,7 +746,7 @@ function tryDrop(src, cell, from) {
       for (const j of Core.neighbours(cell)) { const a = cellAt(j), d = calm ? 0 : 150; vis[j].vx += Math.sign(a.x - x) * d; vis[j].vy += Math.sign(a.y - y) * d; }
       if (l > best && l > 2) {
         labels.push({ x: clamp(x, 95, W - 95), y: y - L.s * 0.75, s: `New best: level ${l}`, t: 1.5, c: INK, z: 20 });
-        shards(x, y, 24, 1.3, Object.values(FILL)); shake = 4; tone(f * 2, 0.4, 'triangle', 0.08, f * 2, 0.16);
+        shards(x, y, 24, 1.3, KINDS.map(k => FILL[k])); shake = 4; tone(f * 2, 0.4, 'triangle', 0.08, f * 2, 0.16);
       } else if (chain > 1) labels.push({ x, y: y - L.s * 0.7, s: `Chain x${chain}`, t: 1.1, c: FILL[was.t], z: 19 });
       if (Core.refundOf(s, cell, was.l)) fly(x, y, 4);
       if (l % Core.EVOLVE === 0) later(0.6, () => { if (!battle && !drag && $('modal').hidden && Core.canEvolve(s.board[cell])) askForm(cell); });
@@ -726,10 +766,14 @@ function tryDrop(src, cell, from) {
 function describe(p, cell) {
   const T = Core.TYPES[p.t], F = p.f && Core.powersOf(p)[0], more = Core.powersOf(p).slice(1).map(q => q.name).join(', ');
   let n = '';
-  if (T.dmg) n = cell !== undefined ? `${fmt(Core.damage(s, cell))} damage, ${+Core.rateOf(s, p, cell).toFixed(1)} ${p.t === 'pent' ? 'mines' : 'hits'} a second.` : '';
+  if (T.dmg) n = cell !== undefined ? `${fmt(Core.damage(s, cell))} damage, ${+Core.rateOf(s, p, cell).toFixed(1)} ${p.t === 'pent' || p.t === 'launcher' ? 'mines' : 'hits'} a second.` : '';
   if (p.t === 'dia') n += ` Slows by ${Math.round(Core.slowOf(p) * 100)}%.`;
+  if (p.t === 'bank') n = `Energy earned +${Math.round(Core.earnOf(p) * 100)}%. Shapes beside it deal +${Math.round(Core.ampOf(p) * 100)}% damage.`;
   if (p.t === 'sq') n = `Energy earned +${Math.round(Core.earnOf(p) * 100)}%.`;
   if (p.t === 'hex') n = `Shapes beside it deal +${Math.round(Core.ampOf(p) * 100)}% damage.`;
+  if (Core.fused(p)) return `<b>${T.name}, level ${p.l}.</b> ${T.text} ${n} <b>Merge it with another ${T.name.toLowerCase()}, or a ${T.from.map(k => Core.TYPES[k].name.toLowerCase()).join(' or ')}, of the same level.</b>`;
+  const mates = p.l % Core.FUSE === 0 && p.l < 40 && Object.values(Core.TYPES).filter(q => q.from && q.from.includes(p.t)).map(q => `${Core.TYPES[q.from.find(k => k !== p.t)].name.toLowerCase()} (${q.name})`);
+  if (mates && mates.length) n += ` <b>Can fuse with a level ${p.l} ${mates.join(', ')}.</b>`;
   if (more) n += ` <b>Plus: ${more}.</b>`;
   if (Core.canEvolve(p)) n += ' <b>Ready to evolve.</b>';
   else if (Core.stage(p) < Core.STAGES) n += ` <b>Evolves at level ${(Core.stage(p) + 1) * Core.EVOLVE}.</b>`;
@@ -782,6 +826,10 @@ function tip() {
   if (step) return step.say;
   if (battle) return '';
   if (s.ch && !s.ch.waves) return 'Move the shapes however you like, then press Fight. The wall is not repaired between waves.';
+  if (!s.stats.fused && !s.ch) {
+    const on = s.board.filter(Boolean); let k = null, with_ = null; for (const a of on) for (const b of on) if (!k && (k = Core.fusionOf(a, b))) with_ = [a, b];
+    if (k) return `Your level ${with_[0].l} ${with_.map(q => Core.TYPES[q.t].name.toLowerCase()).join(' and ')} can fuse. <b>Drop one on the other to make a ${Core.TYPES[k].name}.</b>`;
+  }
   if (s.w % Core.WAVES === Core.WAVES - 1) { const B = Core.BOSSES[Core.bossOf(s.w)]; return `<b>${B.name}.</b> ${B.text}`; }
   if (s.ch) return '';
   if (s.w > 2) {
@@ -879,6 +927,7 @@ const GLYPH = {
   pure: 'M12 4.500 20.500 19h-17z',
   few: 'M4 4h16v16H4zM8.500 8.500v.01M15.500 8.500v.01M12 12v.01M8.500 15.500v.01M15.500 15.500v.01',
   duels: 'M21 3 10.500 13.500M21 3l-6.600 18-3.900-7.500L3 9.600z',
+  fused: 'M8 15.500a5.500 5.500 0 1 0 0-11 5.500 5.500 0 0 0 0 11zM16 19.500a5.500 5.500 0 1 0 0-11 5.500 5.500 0 0 0 0 11z',
   // perks
   twin: 'M12 21v-7M12 14 5.5 4.5M12 14l6.5-9.5M5 9V4h4.6M19 9V4h-4.6',
   wide: 'M12 14.2a2.2 2.2 0 1 0 0-4.4 2.2 2.2 0 0 0 0 4.4zM8 7.6a6.2 6.2 0 0 0 0 8.8M16 7.6a6.2 6.2 0 0 1 0 8.8M5 4.6a10.5 10.5 0 0 0 0 14.8M19 4.6a10.5 10.5 0 0 1 0 14.8',
@@ -946,7 +995,7 @@ function takePerk(btn) {
     if (Core.perksOwed(s)) return choosePerk();
     close();
     say(Core.PERKS[k].name, 'Perk active', FILL.hex, 1.5);
-    for (let i = 0; i < 3; i++) later(i * 0.12, () => shards(90 + i * 110, L.top + L.fh * 0.4, 18, 1.3, Object.values(FILL)));
+    for (let i = 0; i < 3; i++) later(i * 0.12, () => shards(90 + i * 110, L.top + L.fh * 0.4, 18, 1.3, KINDS.map(k => FILL[k])));
     if (!calm) for (let i = 0; i < Core.rowsOf(s) * COLS; i++) if (s.board[i]) later((i % COLS) * 0.05, () => { vis[i].vy -= 260; vis[i].f = 0.6; });
   });
 }
@@ -1025,8 +1074,8 @@ function statsPage() {
   show(`${bar('Your stats', `Furthest: ${place(s.top)}`)}<div class="facts">
     ${tile('waves', fmt(s.top), 'Waves cleared')}${tile('bosses', fmt(Math.floor(s.top / Core.WAVES)), 'Bosses beaten')}${tile('level', q.best, 'Highest level')}
     ${tile('streak', q.streak, 'Best streak')}${tile('kills', fmt(q.kills), 'Enemies')}${tile('clean', fmt(q.clean), 'Perfect waves')}
-    ${tile('merges', fmt(s.merges), 'Merges')}${tile('evolved', fmt(q.evolved), 'Shapes evolved')}${tile('golds', fmt(q.golds), 'Stars caught')}
-    ${tile('duels', q.duels.length, 'Challenges won')}${tile('trophy', medalTotal(), 'Achievements')}${tile('chart', total ? `${Math.round(100 * q.wins / total)}%` : '–', 'Fights won')}</div>
+    ${tile('merges', fmt(s.merges), 'Merges')}${tile('evolved', fmt(q.evolved), 'Shapes evolved')}${tile('golds', fmt(q.golds), 'Stars caught')}${tile('fused', fmt(q.fused), 'Fusions made')}
+    ${tile('duels', q.duels.length, 'Challenges won')}${tile('trophy', medalTotal(), 'Achievements')}${tile('perks', s.perks.length, 'Perks')}${tile('gem', fmt(s.shards), 'Shards')}${tile('chart', total ? `${Math.round(100 * q.wins / total)}%` : '–', 'Fights won')}</div>
     <p class="hint">Enemies, streaks, perfect waves, stars and fights are counted from version 1.8 on.</p>
     <div class="ups last">${'<button class="item" data-do="wipe">' + glyph('trash') + '<b>Start over</b><span></span></button>'}</div>`, 'sheet');
 }
@@ -1052,7 +1101,7 @@ function drawEvolve() {
   const up = smooth(t / EVO.lift) * (1 - smooth((t - EVO.back) / (EVO.end - EVO.back))), x = from.x + (cx0 - from.x) * up, y = from.y + (cy0 - from.y) * up;
   const charge = clamp((t - EVO.lift) / (EVO.burst - EVO.lift), 0, 1), after = t - EVO.burst, hue = FILL[evo.after.t], r = L.z * 0.28;
   cx.globalAlpha = 0.86 * up; cx.fillStyle = BG; cx.fillRect(0, 0, W, H + 1); cx.globalAlpha = 1;
-  const rank = Core.stage(evo.after);
+  const rank = Core.fused(evo.after) ? 4 : Core.stage(evo.after);
   if (after >= 0) { // rays of light turn behind the new form, more of them each time
     const n = 6 + rank * 4; cx.save(); cx.translate(x, y); cx.rotate(after * 0.9); cx.fillStyle = hue;
     for (let i = 0; i < n; i++) { cx.globalAlpha = (i % 2 ? 0.12 : 0.22) * up; cx.rotate(TAU / n); cx.beginPath(); cx.moveTo(0, 0); cx.lineTo(-TAU / n * 90, -300); cx.lineTo(TAU / n * 90, -300); cx.closePath(); cx.fill(); }
@@ -1076,10 +1125,13 @@ function drawEvolve() {
     cx.globalAlpha = 1;
   }
   const jit = after < 0 ? charge * charge * 5 : 0, pop = after >= 0 ? 1 + Math.exp(-after * 7) * Math.cos(after * 22) * 0.55 : 1 - charge * 0.14;
-  pose(after < 0 ? evo.before : evo.after, x + Math.sin(real * 83) * jit, y + Math.cos(real * 71) * jit, r, { sx: (1 + up * 2.3) * pop, rot: after < 0 ? Math.sin(t * 16) * 0.16 * charge : 0, flash: after < 0 ? charge ** 4 : clamp(1 - after * 3.2, 0, 1) });
+  if (evo.partner && after < 0) {
+    const gap = (1 - charge ** 2.2) * 74 + 4, a = t * (3 + charge * 13);
+    for (const [p, q] of [[evo.before, 0], [evo.partner, Math.PI]]) { const u = x + Math.cos(a + q) * gap * up, w = y + Math.sin(a + q) * gap * 0.8 * up; for (let k = 1; k < 5; k++) { cx.globalAlpha = 0.16 * charge; cx.fillStyle = FILL[p.t]; cx.beginPath(); cx.arc(x + Math.cos(a + q - k * 0.22) * gap * up, y + Math.sin(a + q - k * 0.22) * gap * 0.8 * up, r * (1.5 - k * 0.2), 0, TAU); cx.fill(); } cx.globalAlpha = 1; pose(p, u, w, r, { sx: 1 + up * 1.1, flash: charge ** 5 }); }
+  } else pose(after < 0 ? evo.before : evo.after, x + Math.sin(real * 83) * jit, y + Math.cos(real * 71) * jit, r, { sx: (1 + up * 2.3) * pop, rot: after < 0 ? Math.sin(t * 16) * 0.16 * charge : 0, flash: after < 0 ? charge ** 4 : clamp(1 - after * 3.2, 0, 1) });
   if (after > 0.15) {
-    const F = Core.powersOf(evo.after).pop(), show = smooth((after - 0.15) * 4) * clamp(1 - (t - EVO.back) * 7, 0, 1); // gone before the shape drops past it
-    cx.globalAlpha = show; words(F.name, cx0, cy0 + 96 + (1 - show) * 16, 34); words(`${Core.TYPES[evo.after.t].name}, evolution ${evo.after.f.length} of ${Core.STAGES}`, cx0, cy0 + 126 + (1 - show) * 16, 16, SOFT, 'center', 600); cx.globalAlpha = 1;
+    const mixed = Core.fused(evo.after), F = mixed ? Core.TYPES[evo.after.t] : Core.powersOf(evo.after).pop(), show = smooth((after - 0.15) * 4) * clamp(1 - (t - EVO.back) * 7, 0, 1); // gone before the shape drops past it
+    cx.globalAlpha = show; words(F.name, cx0, cy0 + 96 + (1 - show) * 16, 34); words(mixed ? F.from.map(k => Core.TYPES[k].name).join(' + ') : `${Core.TYPES[evo.after.t].name}, evolution ${evo.after.f.length} of ${Core.STAGES}`, cx0, cy0 + 126 + (1 - show) * 16, 16, SOFT, 'center', 600); cx.globalAlpha = 1;
   }
 }
 function askForm(cell) {
@@ -1104,6 +1156,24 @@ function takeForm(btn) {
     v.f = 1; v.s = calm ? 1 : 0.6; v.vs = calm ? 0 : 14; shards(x, y, 18, 1.2, [FILL[p.t], INK]); rings.push({ x, y, r: 80, t: 1, c: FILL[p.t], w: 9 });
     labels.push({ x: clamp(x, 80, W - 80), y: y - L.s * 0.7, s: Core.powersOf(p).pop().name, t: 1.3, c: INK, z: 19 }); again(cell);
   });
+}
+
+/* ---------- fusion ---------- */
+let fusing = null;
+function askFuse(from, to) {
+  const a = s.board[from], b = s.board[to], k = Core.fusionOf(a, b), T = Core.TYPES[k], lost = [a, b].flatMap(p => Core.powersOf(p).map(q => q.name)); fusing = { from, to };
+  show(`${bar(`Fuse into a ${T.name}?`, `Level ${b.l}. This can't be undone.`)}
+    <div class="recipe"><canvas data-piece="${a.t},${a.l},${a.f || ''}"></canvas><i>+</i><canvas data-piece="${b.t},${b.l},${b.f || ''}"></canvas><i>=</i><canvas class="big" data-piece="${k},${b.l},"></canvas></div>
+    <p class="say">${T.text}</p><p class="hint">It takes one space instead of two and gets stronger by itself every 10 levels.${lost.length ? ` You give up ${lost.join(', ')}.` : ''}</p>
+    <div class="stack"><button class="primary" data-do="fuseYes">Fuse</button><button data-do="fuseSwap">Swap places instead</button></div>`, 'sheet');
+}
+function fuseYes() {
+  const { from, to } = fusing, a = { ...s.board[from] }, b = { ...s.board[to] }, k = Core.fuse(s, from, to); if (!k) return close();
+  store(); close(); vis[from] = rest(); const key = 'fuse-' + k, first = !(s.seenPowers || []).includes(key); if (first) { s.seenPowers = [...(s.seenPowers || []), key]; store(); }
+  buzz([20, 30, 40]);
+  if (first && !calm) { evo = { cell: to, before: b, partner: a, after: { ...s.board[to] }, t: 0 }; return; }
+  const { x, y } = cellAt(to), v = vis[to]; v.f = 1; v.s = calm ? 1 : 0.5; v.vs = calm ? 0 : 16; shards(x, y, 26, 1.4, [...pair(k), INK]); for (const [i, col] of pair(k).entries()) rings.push({ x, y, r: 110 - i * 35, t: 1, c: col, w: 11 });
+  say(Core.TYPES[k].name, 'Fused', INK, 1.3); [392, 587, 784, 1175].forEach((f, i) => tone(f, 0.26, 'triangle', 0.12, f, i * 0.06));
 }
 
 /* ---------- friend challenges ---------- */
@@ -1138,7 +1208,7 @@ function duelOver() {
   duel.best = Math.max(duel.best, got);
   if (t && got > t && !base.stats.duels.includes(duel.code.slice(-40))) base.stats.duels = [...base.stats.duels, duel.code.slice(-40)].slice(-10); // each challenge counts once
   const title = !t ? `You held ${tally(got)}` : got > t ? 'You beat your friend!' : got === t ? 'A perfect tie' : 'Your friend is still ahead';
-  if (t && got > t) for (let i = 0; i < 4; i++) later(i * 0.15, () => shards(60 + i * 93, L.top + 90, 20, 1.4, Object.values(FILL)));
+  if (t && got > t) for (let i = 0; i < 4; i++) later(i * 0.15, () => shards(60 + i * 93, L.top + 90, 20, 1.4, KINDS.map(k => FILL[k])));
   show(`<h2>${title}</h2>${t ? `<p>You held <b>${tally(got)}</b>. Your friend held <b>${tally(t)}</b>.</p>` : '<p>Send the link and see if a friend can do better with the same board.</p>'}
     ${!first && duel.best > got ? `<p>Your best is ${tally(duel.best)}.</p>` : ''}
     <div class="stack"><button class="primary" data-do="sendDuel">${t ? 'Send my score' : 'Send challenge'}</button><button data-duel="${duel.code}">Try again</button><button data-do="leaveDuel">Back to my game</button></div>`);
@@ -1176,6 +1246,7 @@ function show(html, kind = '') {
   for (const c of $('card').querySelectorAll('canvas[data-shape]')) { c.width = c.height = 144; piece(c.getContext('2d'), { t: c.dataset.shape, l: 1 }, 72, 72, 46, false); }
   for (const c of $('card').querySelectorAll('canvas[data-foe]')) { c.width = c.height = 144; enemy(c.getContext('2d'), c.dataset.foe, 72, 72, c.dataset.foe in Core.BOSSES ? 42 : 38); }
   for (const c of $('card').querySelectorAll('canvas[data-look]')) drawLook(c, THEMES[c.dataset.look]);
+  for (const c of $('card').querySelectorAll('canvas[data-piece]')) { const [t, l, f] = c.dataset.piece.split(','); c.width = c.height = 200; piece(c.getContext('2d'), { t, l: +l, ...(f ? { f } : {}) }, 98, 104, c.className ? 66 : 58); }
   for (const c of $('card').querySelectorAll('canvas[data-evo]')) { c.width = c.height = 200; piece(c.getContext('2d'), { t: c.dataset.evo.slice(0, -1), f: c.dataset.evo.slice(-1), l: Core.EVOLVE }, 92, 112, 58); }
   for (const c of $('card').querySelectorAll('canvas[data-board]')) {
     const st = Core.readChallenge(c.dataset.board), rows = Core.rowsOf(st), g = c.getContext('2d'); c.width = COLS * 96; c.height = rows * 96;
@@ -1203,12 +1274,13 @@ function menu() {
 }
 function guide() {
   const open = Core.unlocked(s), entry = ([k, E]) => `<div class="perk"><canvas data-foe="${k}"></canvas><span><b>${E.name}</b>${E.text}</span></div>`;
-  show(`${bar('Shapes and enemies', `Shapes evolve every ${Core.EVOLVE} levels`)}<div class="ups">${Object.entries(Core.TYPES).map(([k, T]) => `<div class="perk"><canvas data-shape="${k}"></canvas><span><b>${T.name}</b>${open.includes(k) ? T.text : `Unlocks in sector ${T.sector}.`}</span></div>`).join('')}</div>
+  show(`${bar('Shapes and enemies', `Shapes evolve every ${Core.EVOLVE} levels`)}<div class="ups">${Object.entries(Core.TYPES).filter(([, T]) => !T.from).map(([k, T]) => `<div class="perk"><canvas data-shape="${k}"></canvas><span><b>${T.name}</b>${open.includes(k) ? T.text : `Unlocks in sector ${T.sector}.`}</span></div>`).join('')}</div>
+    <h3>Fusions</h3><p class="hint">Two different shapes can fuse when both are level 10, 20 or 30. Drop one on the other.</p><div class="ups">${Object.entries(Core.TYPES).filter(([, T]) => T.from).map(([k, T]) => `<div class="perk"><canvas data-shape="${k}"></canvas><span><b>${T.name}</b>${T.from.map(q => Core.TYPES[q].name).join(' + ')}. ${T.text}</span></div>`).join('')}</div>
     <h3>Enemies</h3><div class="ups">${Object.entries(Core.ENEMIES).filter(([k]) => k !== 'boss').map(entry).join('')}</div>
     <h3>Bosses</h3><p class="hint">One ends each sector. They switch columns, and one breach ends the wave.</p><div class="ups">${Object.entries(Core.BOSSES).map(entry).join('')}</div>`, 'sheet');
 }
 const DO = {
-  close, upgrades: () => upgrades(), achievements: () => achievements(), themes, statsPage, difficulty, relax: () => pickMode('relaxed'), guide, choosePerk, perkList, update, challengeIntro, leaveDuel, sendDuel, duelBack: () => duelOver(),
+  close, upgrades: () => upgrades(), achievements: () => achievements(), themes, statsPage, difficulty, fuseYes, fuseSwap: () => { const q = fusing; close(); tryDrop({ cell: q.from }, q.to, null, true); }, relax: () => pickMode('relaxed'), guide, choosePerk, perkList, update, challengeIntro, leaveDuel, sendDuel, duelBack: () => duelOver(),
   async check() { const r = await checkUpdate(); if (r === null) toast("Couldn't check. Are you online?"); else if (r) menu(); else toast('You have the latest version'); },
   sound() { s.sound = !s.sound; wake(); store(); menu(); },
   wipe() { show('<h2>Start over?</h2><p>This erases your board, shards, upgrades, perks and achievements for good.</p><div class="stack"><button class="primary" data-do="close">Keep my progress</button><button data-do="wipeYes">Erase everything</button></div>'); },
