@@ -1,8 +1,8 @@
 'use strict';
 /* Game rules only: no drawing, no DOM. Shared by the app and tools/simulate.js. */
 const Core = (() => {
-  const VERSION = '2.0'; // set by tools/release.js; must match ui.js
-  const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 40, EVOLVE = 5, STAGES = 4;
+  const VERSION = '2.1'; // set by tools/release.js; must match ui.js
+  const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 40, EVOLVE = 10, STAGES = 4;
 
   const TYPES = {
     tri: { name: 'Triangle', sector: 1, dmg: 10, rate: 1.6, text: 'Fast shots at the nearest enemy in its column.' },
@@ -11,8 +11,8 @@ const Core = (() => {
     dia: { name: 'Diamond', sector: 3, dmg: 6, rate: 1, text: 'A beam that hits and slows everything in its column.' },
     hex: { name: 'Hexagon', sector: 4, text: 'Does not fight. Strengthens the shapes directly beside it.' },
   };
-  // Shapes evolve at levels 5, 10, 15 and 20, choosing one of two powers each time.
-  // A shape remembers its choices as a string: 'ab' means the first power at 5, the second at 10.
+  // Shapes evolve at levels 10, 20, 30 and 40, choosing one of two powers each time.
+  // A shape remembers its choices as a string: 'ab' means the first power at 10, the second at 20.
   const POWER = { icon: 'power', name: 'Power', text: 'Deals 35% more damage.', mod: { dmg: 1.35 } };
   const HASTE = { icon: 'bounty', name: 'Haste', text: 'Attacks 35% faster.', mod: { rate: 1.35 } };
   const BOSS = { icon: 'bosses', name: 'Boss breaker', text: 'Deals 75% more damage to bosses.', mod: { boss: 1.75 } };
@@ -83,7 +83,7 @@ const Core = (() => {
     power: { name: 'Damage', value: l => `+${l * 12}%`, max: 60, cost: l => Math.ceil(3 * 1.35 ** l), text: l => `All damage +${l * 12}%` },
     bounty: { name: 'Energy', value: l => `+${l * 10}%`, max: 60, cost: l => Math.ceil(3 * 1.4 ** l), text: l => `Energy earned +${l * 10}%` },
     core: { name: 'Wall', value: l => `${10 + l * 3}`, max: 10, cost: l => Math.ceil(2 * 1.5 ** l), text: l => `Wall strength ${10 + l * 3}` },
-    rows: { name: 'Rows', value: l => `${3 + l}`, max: 2, cost: l => [10, 45][l], text: l => `Board has ${3 + l} rows` },
+    rows: { name: 'Rows', value: l => `${2 + l}`, max: 3, cost: l => [4, 12, 45][l], text: l => `Board has ${2 + l} rows` },
     cards: { name: 'Choices', value: l => `${3 + l}`, max: 1, cost: () => 15, text: l => `${3 + l} shapes on offer` },
     crit: { name: 'Triple hits', value: l => `${l * 3}%`, max: 10, cost: l => Math.ceil(4 * 1.5 ** l), text: l => `${l * 3}% chance of triple damage` },
     night: { name: 'Away time', value: l => `${4 + l * 2}h`, max: 5, cost: l => Math.ceil(3 * 1.6 ** l), text: l => `Energy builds up for ${4 + l * 2} hours while away` },
@@ -144,18 +144,18 @@ const Core = (() => {
 
   /* ---------- numbers ---------- */
   const sectorOf = w => Math.floor(w / WAVES) + 1;
-  const hpBase = w => 30 * 1.265 ** w;
+  const hpBase = w => 30 * 1.25 ** w;
   const waveReward = w => 24 * 1.13 ** w * (w < 6 ? 1.5 : 1);
   const power = l => 2.15 ** (l - 1);
   const cost = l => 10 * 2 ** (l - 1);
-  const rowsOf = s => { if (s.v !== 2) throw Error('This save needs upgradeSave first'); return 3 + s.up.rows; };
+  const rowsOf = s => { if (s.v !== 2) throw Error('This save needs upgradeSave first'); return 2 + s.up.rows; };
   const maxHp = s => 10 + s.up.core * 3;
   const ampOf = p => (0.2 + 0.06 * p.l) * (form(p) === 'a' ? 1.8 : 1) * mods(p).amp;
   const earnOf = p => 0.08 * p.l * (form(p) === 'a' ? 1.75 : 1) * mods(p).earn;
 
   function newGame() {
     const s = {
-      v: 2, w: 0, top: 0, hp: 10, energy: 45, shards: 0, board: Array(COLS * MAX_ROWS).fill(null),
+      v: 2, grid: 2, w: 0, top: 0, hp: 10, energy: 45, shards: 0, board: Array(COLS * MAX_ROWS).fill(null),
       up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, taught: [], merges: 0, medals: {}, stats: { best: 1, evolved: 0, kills: 0, clean: 0, streak: 0, pure: 0, few: 0, golds: 0, dry: 0, wins: 0, losses: 0, duels: [] }, sound: true, seen: Date.now(),
     };
     s.offers = [{ t: 'tri', l: 1 }, { t: 'tri', l: 1 }, { t: 'circ', l: 1 }];
@@ -166,6 +166,8 @@ const Core = (() => {
   function upgradeSave(old) {
     if (!old || !Array.isArray(old.board) || (old.v !== 1 && old.v !== 2)) return null;
     const fresh = newGame(), s = { ...fresh, ...old, v: 2, up: { ...fresh.up, ...old.up }, board: fresh.board };
+    // Boards used to start with three rows. Anyone from then keeps every row they had.
+    s.grid = 2; if (!old.grid) s.up.rows = Math.min(UPGRADES.rows.max, s.up.rows + 1);
     const wide = old.v === 1 ? 5 : COLS;
     old.board.forEach((p, i) => { if (p) s.board[Math.floor(i / wide) * COLS + i % wide] = p; });
     s.medals = { ...old.medals }; s.stats = { ...fresh.stats, ...old.stats };
@@ -520,20 +522,21 @@ const Core = (() => {
   const readForm = n => { let len = 0; while (2 ** (len + 1) - 1 <= n) len++; return (n - (2 ** len - 1)).toString(2).padStart(len, '0').slice(0, len).replace(/0/g, 'a').replace(/1/g, 'b'); };
   // points: the score to beat, as waves * 100 + percent of the wave that broke through
   function packChallenge(s, w, points) {
-    const body = ['3', b36(w), b36(s.up.power), b36(s.up.crit), b36(s.up.core), b36(s.up.rows), b36(points), b36(s.perks.reduce((a, k) => a + (P.includes(k) ? 2 ** P.indexOf(k) : 0), 0)),
+    const body = ['4', b36(w), b36(s.up.power), b36(s.up.crit), b36(s.up.core), b36(s.up.rows), b36(points), b36(s.perks.reduce((a, k) => a + (P.includes(k) ? 2 ** P.indexOf(k) : 0), 0)),
       s.board.map((p, i) => p ? b36(i) + b36(T.indexOf(p.t) * 31 + packForm(p.f || ''), 2) + b36(p.l, 2) : '').join('')].join('-');
     return body + '-' + check(body);
   }
   // Codes come from links, so nothing in them is trusted: anything odd gives null.
   function readChallenge(code) {
-    if (typeof code !== 'string' || !/^3(-[0-9a-z]{1,6}){7}-([0-9a-z]{5}){1,30}-[0-9a-z]{3}$/.test(code)) return null;
+    if (typeof code !== 'string' || !/^[34](-[0-9a-z]{1,6}){7}-([0-9a-z]{5}){1,30}-[0-9a-z]{3}$/.test(code)) return null;
     const cut = code.lastIndexOf('-'); if (check(code.slice(0, cut)) !== code.slice(cut + 1)) return null;
-    const f = code.split('-'), n = f.slice(1, 8).map(q => parseInt(q, 36)), [w, power, crit, core, rows, points, bits] = n;
+    const f = code.split('-'), n = f.slice(1, 8).map(q => parseInt(q, 36)); if (code[0] === '3') n[4]++; // links from before boards started with two rows
+    const [w, power, crit, core, rows, points, bits] = n;
     if (w > 400 || power > UPGRADES.power.max || crit > UPGRADES.crit.max || core > UPGRADES.core.max || rows > UPGRADES.rows.max || points > 40000 || bits >= 2 ** P.length) return null;
     const s = newGame(); Object.assign(s.up, { power, crit, core, rows });
     for (const q of f[8].match(/.{5}/g)) {
       const i = parseInt(q[0], 36), k = parseInt(q.slice(1, 3), 36), l = parseInt(q.slice(3), 36), t = T[Math.floor(k / 31)], picks = readForm(k % 31);
-      if (!t || i >= rowsOf(s) * COLS || s.board[i] || l < 1 || l > MAX_LEVEL || picks.length > stagesAt(l)) return null;
+      if (!t || i >= rowsOf(s) * COLS || s.board[i] || l < 1 || l > MAX_LEVEL || picks.length > Math.min(STAGES, Math.floor(l / 5))) return null; // shapes evolved every 5 levels in version 1.9 and 2.0, and keep what they chose
       s.board[i] = picks ? { t, l, f: picks } : { t, l };
     }
     if (!s.board.some(p => p && TYPES[p.t].dmg)) return null;

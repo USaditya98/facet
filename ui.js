@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '2.0'; // set by tools/release.js, together with version.json
+const VERSION = '2.1'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -700,7 +700,7 @@ function tip() {
     return k ? `<b>New enemy: ${Core.ENEMIES[k].name}.</b> ${Core.ENEMIES[k].text}` : '';
   }
   if (!s.top) return '';
-  if (s.top === 1) return 'Nice. Keep merging to build stronger shapes. At level 5, a shape evolves.';
+  if (s.top === 1) return 'Nice. Keep merging to build stronger shapes. At level 10, a shape evolves.';
   return '';
 }
 function refresh() {
@@ -1071,7 +1071,7 @@ function menu() {
 }
 function guide() {
   const open = Core.unlocked(s), entry = ([k, E]) => `<div class="perk"><canvas data-foe="${k}"></canvas><span><b>${E.name}</b>${E.text}</span></div>`;
-  show(`${bar('Shapes and enemies', 'Shapes evolve at levels 5, 10, 15 and 20')}<div class="ups">${Object.entries(Core.TYPES).map(([k, T]) => `<div class="perk"><canvas data-shape="${k}"></canvas><span><b>${T.name}</b>${open.includes(k) ? T.text : `Unlocks in sector ${T.sector}.`}</span></div>`).join('')}</div>
+  show(`${bar('Shapes and enemies', `Shapes evolve every ${Core.EVOLVE} levels`)}<div class="ups">${Object.entries(Core.TYPES).map(([k, T]) => `<div class="perk"><canvas data-shape="${k}"></canvas><span><b>${T.name}</b>${open.includes(k) ? T.text : `Unlocks in sector ${T.sector}.`}</span></div>`).join('')}</div>
     <h3>Enemies</h3><div class="ups">${Object.entries(Core.ENEMIES).filter(([k]) => k !== 'boss').map(entry).join('')}</div>
     <h3>Bosses</h3><p class="hint">One ends each sector. They switch columns, and one breach ends the wave.</p><div class="ups">${Object.entries(Core.BOSSES).map(entry).join('')}</div>`, 'sheet');
 }
