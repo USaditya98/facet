@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '1.8'; // set by tools/release.js, together with version.json
+const VERSION = '1.9'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -166,7 +166,11 @@ function piece(c, p, x, y, r, number = true) {
   c.fillStyle = p.t === 'circ' ? DARK : '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
   c.font = `800 ${r * (p.l > 9 ? (p.t === 'tri' ? 0.74 : 0.86) : 0.98)}px ${font()}`;
   c.fillText(p.l, x, y + (p.t === 'tri' ? r * 0.24 : r * 0.05));
-  if (p.f) badge(c, p.t + p.f, x + r * 0.86, y - r * 0.8, r * 0.46);
+  if (!p.f) return;
+  badge(c, p.t + p.f[0], x + r * 0.86, y - r * 0.8, r * 0.46);
+  // one dot under the shape for each evolution
+  const low = y + r * (p.t === 'tri' ? 1.02 : p.t === 'dia' ? 1.3 : 1.2);
+  for (let i = 0; i < p.f.length; i++) { c.beginPath(); c.arc(x + (i - (p.f.length - 1) / 2) * r * 0.46, low, r * 0.19, 0, TAU); c.fillStyle = INK; c.fill(); c.strokeStyle = CELL; c.lineWidth = r * 0.1; c.stroke(); }
 }
 // Small signs that show which form a shape took.
 const SIGNS = {
@@ -268,13 +272,13 @@ function draw() {
     if (picked && picked.cell === i) { cx.lineWidth = 3; cx.strokeStyle = INK; cx.beginPath(); cx.roundRect(x - L.w / 2 + 1.5, y - L.s / 2 + 1.5, L.w - 3, L.s - 3, 11); cx.stroke(); }
   }
   // hexagon links, with power flowing outwards
-  for (let i = 0; i < n; i++) for (const j of Core.supports(s, i)) if (s.board[j] && Core.TYPES[s.board[j].t].dmg && !(held && (held.src.cell === i || held.src.cell === j))) {
+  for (let i = 0; i < n; i++) for (const j of Core.supports(s, i)) if (s.board[j] && j < Core.rowsOf(s) * COLS && Core.TYPES[s.board[j].t].dmg && !(held && (held.src.cell === i || held.src.cell === j))) {
     const a = vis[i], b = vis[j];
     cx.strokeStyle = FILL[s.board[i].t]; cx.lineWidth = 6; cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke();
     if (!calm) { cx.strokeStyle = s.board[i].t === 'sq' ? '#B9F2DC' : '#D9C2FF'; cx.lineWidth = 2.5; cx.setLineDash([5, 13]); cx.lineDashOffset = -real * (battle ? 46 : 18); cx.beginPath(); cx.moveTo(a.x, a.y); cx.lineTo(b.x, b.y); cx.stroke(); cx.setLineDash([]); }
   }
   for (let i = 0; i < n; i++) {
-    const p = s.board[i]; if (!p || held && held.src.cell === i) continue;
+    const p = s.board[i]; if (!p || held && held.src.cell === i || evo && evo.cell === i) continue;
     const v = vis[i], idle = calm || battle ? 0 : Math.sin(real * 2.1 + i * 0.9) * 0.014, sq = clamp(v.q, -0.35, 0.35);
     const off = battle && !battle.over && battle.jam[i] > 0;
     if (off) cx.globalAlpha = 0.3;
@@ -304,6 +308,7 @@ function draw() {
     if (c.shard) { cx.save(); cx.translate(x, y); cx.rotate(q * 6); cx.scale(0.72, 1); poly(cx, 0, 0, 10, 4, 0); cx.restore(); cx.fillStyle = INK; cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke(); } else { cx.fillStyle = FILL.circ; cx.beginPath(); cx.arc(x, y, 4.6 - q * 1.2, 0, TAU); cx.fill(); cx.strokeStyle = '#fff'; cx.lineWidth = 1.5; cx.stroke(); }
   }
   if (held) pose(held.piece, held.rx, held.ry, L.z * 0.3, { rot: held.tilt, sx: held.z, lift: 9 });
+  if (evo) drawEvolve();
   if (banner) {
     const q = banner.age / banner.life, inn = outBack(banner.age * 4.2), out = clamp((q - 0.78) / 0.22, 0, 1), y = L.top + L.fh * (banner.at || 0.42);
     cx.globalAlpha = 1 - out;
@@ -352,6 +357,7 @@ function drawBattle() {
     const boss = e.k === 'boss', x = foeX(e), y = foeY(e.p), r = boss ? (e.half ? 13 : 17) : 12, h = e.sq || 0;
     const born = calm ? 1 : Math.max(0.05, outBack((e.age || 0) * 4)), walk = calm ? 0 : Math.sin(real * (boss ? 5 : 9) * e.spd * 9 + e.col) * 0.05;
     if (e.burnT > 0) { for (let q = 0; q < 3; q++) { const a = real * 9 + q * 2.1 + e.col; cx.fillStyle = q % 2 ? FILL.tri : FILL.circ; cx.beginPath(); cx.arc(x + Math.sin(a) * r * 0.9, y - r * 0.9 - (a % 1) * 9, 4.5 - (a % 1) * 3, 0, TAU); cx.fill(); } }
+    if (e.stop > 0) { cx.fillStyle = 'rgba(150,195,255,.75)'; cx.beginPath(); cx.roundRect(x - r * 1.35, y - r * 1.35, r * 2.7, r * 2.7, 7); cx.fill(); }
     if (e.ice > 0.01) { cx.fillStyle = `rgba(47,123,239,${0.28 * e.ice})`; cx.beginPath(); cx.arc(x, y, r * (1.3 + e.ice * 0.45), 0, TAU); cx.fill(); }
     const star = e.k === 'gold';
     if (star && !calm) for (let q = 1; q < 6; q++) { cx.globalAlpha = 0.34 - q * 0.055; cx.fillStyle = FILL.circ; cx.beginPath(); cx.arc(x - e.dir * q * 13, y + Math.sin(real * 11 - q) * 5, 7 - q, 0, TAU); cx.fill(); } cx.globalAlpha = 1;
@@ -369,6 +375,7 @@ function drawBattle() {
     }
   }
   for (const h of battle.shots) {
+    if (h.echo) continue; // an aftershock goes off where the first blast landed
     const a = cellAt(h.i), tx = foeX(h.e), ty = foeY(h.e.p), big = h.t === 'circ';
     const spot = q => [a.x + (tx - a.x) * q, a.y - L.s * 0.25 + (ty - a.y + L.s * 0.25) * q - (big ? Math.sin(q * Math.PI) * 34 : 0)];
     const q = clamp(h.age / h.life, 0, 1), [x, y] = spot(q);
@@ -463,6 +470,7 @@ function events() {
     else if (v.k === 'shield') { v.e.guard = 1; rings.push({ x, y, r: 60, t: 1, c: SOFT, w: 8 }); labels.push({ x: clamp(x, 70, W - 70), y: y < L.top + 80 ? y + 56 : y - 44, s: 'Shield up', t: 1.2, c: INK, z: 19 }); tone(300, 0.3, 'triangle', 0.1, 700); }
     else if (v.k === 'cleave') { shake = 8; shards(x, y, 26, 1.4, [INK, FILL.tri]); beams.push({ x, y: y + 40, top: y - 40, t: 1, c: FILL.tri }); labels.push({ x: clamp(x, 60, W - 60), y: y < L.top + 80 ? y + 56 : y - 44, s: 'Split!', t: 1.2, c: INK, z: 22 }); tone(500, 0.25, 'sawtooth', 0.08, 120); buzz(30); }
     else if (v.k === 'call') { v.e.sq = 1; rings.push({ x, y, r: L.pw * 1.3, t: 1, c: INK, w: 7 }); tone(200, 0.25, 'triangle', 0.1, 420); }
+    else if (v.k === 'freeze') { rings.push({ x, y, r: 26, t: 1, c: FILL.dia, w: 6 }); burst(x, y, '#BFD8FF', 5); }
     else if (v.k === 'heal') { rings.push({ x, y, r: 46, t: 1, c: FILL.sq, w: 6 }); for (const q of v.who) labels.push({ x: foeX(q) + 14, y: foeY(q.p) - 12, s: '+', t: 0.9, c: FILL.sq, z: 24 }); tone(620, 0.12, 'sine', 0.04, 830); }
     else if (v.k === 'jam') {
       v.e.sq = 1;
@@ -518,7 +526,7 @@ function motion(dt) {
     spring(held, 'z', 'vz', 1.22, 420, 22, Math.min(dt, 0.02));
   }
   const src = held ? held.src : picked, p = src && pieceOf(src), aim = held && cellFrom(held.x, held.y) >= 0 ? cellFrom(held.x, held.y) : src && src.cell !== undefined ? src.cell : -1;
-  const reach = !p ? -1 : p.t === 'circ' ? (p.f === 'a' ? 2 : 1) : p.t === 'dia' ? (p.f === 'b' ? 1 : 0) : p.t === 'tri' ? 0 : -1;
+  const reach = !p ? -1 : p.t === 'circ' ? (Core.form(p) === 'a' ? 2 : 1) : p.t === 'dia' ? (Core.form(p) === 'b' ? 1 : 0) : p.t === 'tri' ? 0 : -1;
   for (let c = 0; c < COLS; c++) {
     const on = !battle && aim >= 0 && Math.abs(c - aim % COLS) <= reach;
     if (on) glow[c].c = FILL[p.t]; glow[c].a = ease(glow[c].a, on ? 0.24 : 0, 14, dt);
@@ -557,6 +565,8 @@ function tick(dt) {
     events();
     if (battle.over) finale();
   }
+  document.body.classList.toggle('scene', !!evo); // clears the tips and buttons away while a shape evolves
+  if (evo) evolveScene(dt);
   motion(dt);
 }
 
@@ -607,7 +617,7 @@ function tryDrop(src, cell, from) {
         shards(x, y, 24, 1.3, Object.values(FILL)); shake = 4; tone(f * 2, 0.4, 'triangle', 0.08, f * 2, 0.16);
       } else if (chain > 1) labels.push({ x, y: y - L.s * 0.7, s: `Chain x${chain}`, t: 1.1, c: FILL[was.t], z: 19 });
       if (Core.refundOf(s, cell, was.l)) fly(x, y, 4);
-      if (l === Core.EVOLVE) later(0.6, () => { if (!battle && !drag && $('modal').hidden && Core.canEvolve(s.board[cell])) askForm(cell); });
+      if (l % Core.EVOLVE === 0) later(0.6, () => { if (!battle && !drag && $('modal').hidden && Core.canEvolve(s.board[cell])) askForm(cell); });
       tone(f, 0.16, 'triangle', 0.14); tone(f * 1.5, 0.26, 'triangle', 0.1, undefined, 0.06); buzz([10, 20, 14]);
     });
     store();
@@ -622,13 +632,15 @@ function tryDrop(src, cell, from) {
   refresh();
 }
 function describe(p, cell) {
-  const T = Core.TYPES[p.t], F = p.f && Core.FORMS[p.t][p.f];
+  const T = Core.TYPES[p.t], F = p.f && Core.powersOf(p)[0], more = Core.powersOf(p).slice(1).map(q => q.name).join(', ');
   let n = '';
-  if (T.dmg) n = cell !== undefined ? `${fmt(Core.damage(s, cell))} damage, ${+Core.rateOf(s, p).toFixed(1)} hits a second.` : '';
+  if (T.dmg) n = cell !== undefined ? `${fmt(Core.damage(s, cell))} damage, ${+Core.rateOf(s, p, cell).toFixed(1)} hits a second.` : '';
   if (p.t === 'dia') n += ` Slows by ${Math.round(Core.slowOf(p) * 100)}%.`;
   if (p.t === 'sq') n = `Energy earned +${Math.round(Core.earnOf(p) * 100)}%.`;
   if (p.t === 'hex') n = `Shapes beside it deal +${Math.round(Core.ampOf(p) * 100)}% damage.`;
-  if (!F) n += p.l < Core.EVOLVE ? ` <b>Evolves at level ${Core.EVOLVE}.</b>` : ' <b>Ready to evolve.</b>';
+  if (more) n += ` <b>Plus: ${more}.</b>`;
+  if (Core.canEvolve(p)) n += ' <b>Ready to evolve.</b>';
+  else if (Core.stage(p) < Core.STAGES) n += ` <b>Evolves at level ${(Core.stage(p) + 1) * Core.EVOLVE}.</b>`;
   return `<b>${(F || T).name}, level ${p.l}.</b> ${(F || T).text} ${n}`;
 }
 function tip() {
@@ -668,7 +680,7 @@ function refresh() {
   $('info').classList.toggle('on', !!t);
 }
 function fight() {
-  if (!ready) return;
+  if (!ready || evo) return;
   wake();
   if (battle) { speed = speed === 1 ? 2.5 : 1; return refresh(); }
   if (Core.perksOwed(s)) return choosePerk();
@@ -852,21 +864,67 @@ function statsPage() {
 
 /* ---------- evolution ---------- */
 let growing = -1;
-function askForm(cell) {
-  const p = s.board[cell]; growing = cell;
-  show(`${bar(`Evolve your ${Core.TYPES[p.t].name.toLowerCase()}`, "It keeps this form for good.")}
-    <div class="ups">${['a', 'b'].map((f, i) => `<button class="perk" data-form="${f}" style="animation-delay:${0.1 + i * 0.07}s"><canvas data-evo="${p.t}${f}"></canvas><span><b>${Core.FORMS[p.t][f].name}</b>${Core.FORMS[p.t][f].text}</span></button>`).join('')}</div>`, 'sheet');
+// The evolution scene: lift, charge, burst, show the new form, drop back. Times are in seconds.
+let evo = null; // { cell, before, after, t, burst }
+const EVO = { lift: 0.45, burst: 1.3, back: 2.25, end: 2.65 };
+function evolveScene(dt) {
+  const was = evo.t; evo.t += dt;
+  const cross = at => was < at && evo.t >= at, hue = FILL[evo.after.t];
+  for (let i = 0; i < 6; i++) if (cross(EVO.lift + i * 0.135)) tone(220 * 2 ** (i / 4), 0.16, 'triangle', 0.05 + i * 0.012);
+  if (cross(EVO.burst)) { shake = 12; [523, 784, 1046, 1568].forEach((f, i) => tone(f, 0.5, 'triangle', 0.13, f, i * 0.06)); buzz([20, 30, 70]); }
+  if (evo.t < EVO.end) return;
+  const v = vis[evo.cell], { x, y } = cellAt(evo.cell), cell = evo.cell; evo = null; again(cell);
+  Object.assign(v, rest(), { x, y, s: 1.25, vq: 6 });
+  rings.push({ x, y, r: 70, t: 1, c: hue, w: 8 }); burst(x, y, hue, 12); tone(180, 0.16, 'triangle', 0.14, 90); buzz(15);
+  for (const j of Core.neighbours(cell)) { const a = cellAt(j); vis[j].vx += Math.sign(a.x - x) * 170; vis[j].vy += Math.sign(a.y - y) * 170; }
 }
+function drawEvolve() {
+  const t = evo.t, from = cellAt(evo.cell), cx0 = W / 2, cy0 = H * 0.43, smooth = q => { q = clamp(q, 0, 1); return q * q * (3 - 2 * q); };
+  const up = smooth(t / EVO.lift) * (1 - smooth((t - EVO.back) / (EVO.end - EVO.back))), x = from.x + (cx0 - from.x) * up, y = from.y + (cy0 - from.y) * up;
+  const charge = clamp((t - EVO.lift) / (EVO.burst - EVO.lift), 0, 1), after = t - EVO.burst, hue = FILL[evo.after.t], r = L.z * 0.28;
+  cx.globalAlpha = 0.86 * up; cx.fillStyle = BG; cx.fillRect(0, 0, W, H + 1); cx.globalAlpha = 1;
+  if (after < 0 && charge > 0) {
+    // energy streams in, faster and faster
+    for (let i = 0; i < 26; i++) {
+      const q = (i * 0.137 + charge * charge * 3.2) % 1, a = i * 2.4 + q * 1.3, d = 175 * (1 - q) + 34;
+      cx.globalAlpha = Math.min(1, q * 2) * charge; cx.fillStyle = i % 3 ? hue : INK; cx.beginPath(); cx.arc(x + Math.cos(a) * d, y + Math.sin(a) * d, 2 + q * 3.5, 0, TAU); cx.fill();
+    }
+    cx.globalAlpha = 0.16 + charge * 0.2; cx.fillStyle = hue; cx.beginPath(); cx.arc(x, y, 60 + charge * 26 + Math.sin(real * 30) * 3 * charge, 0, TAU); cx.fill(); cx.globalAlpha = 1;
+  }
+  if (after >= 0) {
+    for (let i = 0; i < 3; i++) { const q = clamp(after * 1.5 - i * 0.16, 0, 1); if (q > 0 && q < 1) { cx.globalAlpha = 1 - q; cx.strokeStyle = i % 2 ? INK : hue; cx.lineWidth = 12 * (1 - q) + 1; cx.beginPath(); cx.arc(x, y, 40 + (1 - (1 - q) ** 3) * 210, 0, TAU); cx.stroke(); } }
+    const fade = clamp(1 - after / 0.95, 0, 1), far = 1 - (1 - clamp(after / 0.95, 0, 1)) ** 3;
+    for (let i = 0; i < 34 && fade > 0; i++) { const a = i * 2.4, d = 40 + far * (90 + (i * 53) % 120); cx.globalAlpha = fade; cx.fillStyle = [hue, INK, hue, LINE][i % 4]; poly(cx, x + Math.cos(a) * d, y + Math.sin(a) * d + far * far * 46, 4 + i % 4 * 2, 3 + i % 2, a + after * 7); cx.fill(); }
+    cx.globalAlpha = 1;
+  }
+  const jit = after < 0 ? charge * charge * 5 : 0, pop = after >= 0 ? 1 + Math.exp(-after * 7) * Math.cos(after * 22) * 0.55 : 1 - charge * 0.14;
+  pose(after < 0 ? evo.before : evo.after, x + Math.sin(real * 83) * jit, y + Math.cos(real * 71) * jit, r, { sx: (1 + up * 2.3) * pop, rot: after < 0 ? Math.sin(t * 16) * 0.16 * charge : 0, flash: after < 0 ? charge ** 4 : clamp(1 - after * 3.2, 0, 1) });
+  if (after > 0.15) {
+    const F = Core.powersOf(evo.after).pop(), show = smooth((after - 0.15) * 4) * clamp(1 - (t - EVO.back) * 7, 0, 1); // gone before the shape drops past it
+    cx.globalAlpha = show; words(F.name, cx0, cy0 + 96 + (1 - show) * 16, 34); words(`${Core.TYPES[evo.after.t].name}, evolution ${evo.after.f.length} of ${Core.STAGES}`, cx0, cy0 + 126 + (1 - show) * 16, 16, SOFT, 'center', 600); cx.globalAlpha = 1;
+  }
+}
+function askForm(cell) {
+  const p = s.board[cell], n = Core.stage(p), name = Core.TYPES[p.t].name; growing = cell;
+  show(`${bar(`Evolve your ${name.toLowerCase()}`, `Level ${(n + 1) * Core.EVOLVE} choice. It lasts forever.`, `<div class="steps" aria-label="Evolution ${n + 1} of ${Core.STAGES}">${Array.from({ length: Core.STAGES }, (_, i) => `<u class="${i < n ? 'on' : i === n ? 'now' : ''}"></u>`).join('')}</div>`)}
+    <div class="ups">${['a', 'b'].map((f, i) => { const q = Core.FORMS[p.t][n][i]; return `<button class="perk" data-form="${f}" style="animation-delay:${0.1 + i * 0.07}s">${q.icon ? glyph(q.icon) : `<canvas data-evo="${p.t}${f}"></canvas>`}<span><b>${q.name}</b>${q.text}</span></button>`; }).join('')}</div>`, 'sheet');
+}
+// A shape that is several evolutions behind asks for the next one straight away.
+const again = cell => { if (Core.canEvolve(s.board[cell])) later(0.35, () => { if (!battle && !drag && !evo && $('modal').hidden && Core.canEvolve(s.board[cell])) askForm(cell); }); };
 function takeForm(btn) {
-  const cell = growing, p = s.board[cell];
+  const cell = growing, p = s.board[cell], before = { ...p };
   if (!Core.evolve(s, cell, btn.dataset.form)) return;
+  // The full scene plays the first time each power is chosen; after that a quick burst keeps things moving.
+  const key = p.t + p.f.length + p.f.slice(-1), first = !(s.seenPowers || []).includes(key);
+  if (first) s.seenPowers = [...(s.seenPowers || []), key];
   store(); for (const b of $('card').querySelectorAll('button')) { b.disabled = true; if (b.dataset.form) b.classList.add(b === btn ? 'chosen' : 'passed'); }
   [392, 587, 784, 1175].forEach((f, i) => tone(f, 0.24, 'triangle', 0.12, f, i * 0.06)); buzz([15, 30, 25]);
-  later(calm ? 0.3 : 0.6, () => {
+  later(first && !calm ? 0.5 : 0.28, () => {
     if (!$('modal').hidden && btn.isConnected) close();
+    if (first && !calm) { evo = { cell, before, after: { ...p }, t: 0 }; return; }
     const { x, y } = cellAt(cell), v = vis[cell];
-    v.f = 1; v.s = 0.5; v.vs = calm ? 0 : 16; shake = calm ? 0 : 6;
-    shards(x, y, 34, 1.4, [FILL[p.t], INK, '#fff']); rings.push({ x, y, r: 110, t: 1, c: FILL[p.t], w: 11 }); say(Core.FORMS[p.t][p.f].name, `${Core.TYPES[p.t].name} evolved`, INK, 1.4);
+    v.f = 1; v.s = calm ? 1 : 0.6; v.vs = calm ? 0 : 14; shards(x, y, 18, 1.2, [FILL[p.t], INK]); rings.push({ x, y, r: 80, t: 1, c: FILL[p.t], w: 9 });
+    labels.push({ x: clamp(x, 80, W - 80), y: y - L.s * 0.7, s: Core.powersOf(p).pop().name, t: 1.3, c: INK, z: 19 }); again(cell);
   });
 }
 
@@ -876,7 +934,7 @@ const tally = n => { const w = Math.floor(n / 100), q = n % 100; return `${w} wa
 const place = w => `sector ${Core.sectorOf(w)}, wave ${w % Core.WAVES + 1}`;
 const miniBoard = code => `<canvas class="mini" data-board="${code}"></canvas>`; // codes contain only a-z, 0-9 and dashes
 function newScene() {
-  battle = picked = drag = banner = null; timers = []; ghosts = []; coins = []; cards.length = 0; speed = 1; streak = 0;
+  battle = picked = drag = banner = evo = null; timers = []; ghosts = []; coins = []; cards.length = 0; speed = 1; streak = 0;
   vis.forEach((_, i) => { vis[i] = rest(); }); money = s.energy; seen = { w: -1 };
   document.body.classList.toggle('ch', !!s.ch); layout();
 }
@@ -967,7 +1025,7 @@ function menu() {
 }
 function guide() {
   const open = Core.unlocked(s), entry = ([k, E]) => `<div class="perk"><canvas data-foe="${k}"></canvas><span><b>${E.name}</b>${E.text}</span></div>`;
-  show(`${bar('Shapes and enemies', `Shapes evolve at level ${Core.EVOLVE}`)}<div class="ups">${Object.entries(Core.TYPES).map(([k, T]) => `<div class="perk"><canvas data-shape="${k}"></canvas><span><b>${T.name}</b>${open.includes(k) ? T.text : `Unlocks in sector ${T.sector}.`}</span></div>`).join('')}</div>
+  show(`${bar('Shapes and enemies', 'Shapes evolve at levels 5, 10, 15 and 20')}<div class="ups">${Object.entries(Core.TYPES).map(([k, T]) => `<div class="perk"><canvas data-shape="${k}"></canvas><span><b>${T.name}</b>${open.includes(k) ? T.text : `Unlocks in sector ${T.sector}.`}</span></div>`).join('')}</div>
     <h3>Enemies</h3><div class="ups">${Object.entries(Core.ENEMIES).filter(([k]) => k !== 'boss').map(entry).join('')}</div>
     <h3>Bosses</h3><p class="hint">One ends each sector. They switch columns, and one breach ends the wave.</p><div class="ups">${Object.entries(Core.BOSSES).map(entry).join('')}</div>`, 'sheet');
 }
@@ -976,7 +1034,7 @@ const DO = {
   async check() { const r = await checkUpdate(); if (r === null) toast("Couldn't check. Are you online?"); else if (r) menu(); else toast('You have the latest version'); },
   sound() { s.sound = !s.sound; wake(); store(); menu(); },
   wipe() { show('<h2>Start over?</h2><p>This erases your board, shards, upgrades, perks and achievements for good.</p><div class="stack"><button class="primary" data-do="close">Keep my progress</button><button data-do="wipeYes">Erase everything</button></div>'); },
-  wipeYes() { const on = s.sound; battle = picked = drag = banner = null; timers = []; ghosts = []; vis.forEach((_, i) => { vis[i] = rest(); }); cards.length = 0; const rev = s.rev; told = null; s = Core.newGame(); s.sound = on; s.rev = rev; paint(s.theme); store(); layout(); close(); },
+  wipeYes() { const on = s.sound; battle = picked = drag = banner = evo = null; timers = []; ghosts = []; vis.forEach((_, i) => { vis[i] = rest(); }); cards.length = 0; const rev = s.rev; told = null; s = Core.newGame(); s.sound = on; s.rev = rev; paint(s.theme); store(); layout(); close(); },
   async install() {
     if (!installEvt) return toast('Tap Share, then Add to Home Screen');
     installEvt.prompt(); await installEvt.userChoice; installEvt = null; menu();
@@ -1000,6 +1058,7 @@ addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('modal').hidd
 const at = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / L.css, y: (e.clientY - r.top) / L.css }; };
 cv.addEventListener('pointerdown', e => {
   if (drag || !ready) return;
+  if (evo) { if (evo.t < EVO.back) evo.t = Math.max(evo.t, EVO.burst + 0.5) > EVO.burst + 0.5 ? EVO.back : EVO.burst - 0.001; return; }
   wake();
   const { x, y } = at(e), cell = cellFrom(x, y), off = offerFrom(x, y);
   if (battle) { if (cell >= 0) toast('You can rearrange between waves'); return; }

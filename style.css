@@ -144,3 +144,11 @@ button.perk{animation:deal .38s cubic-bezier(.25,1.25,.45,1) backwards;padding-b
 @media (max-height:600px){footer button{min-height:42px}.card button{min-height:42px}button.primary{font-size:17px}header{gap:7px}.stat b{font-size:17px}.stat svg,.where svg{width:17px;height:17px}.where{font-size:15px}#pips{gap:3px}#pips i{width:6px;height:6px}#pips i:last-child{width:8px}}
 @media (prefers-reduced-motion:reduce){.card,.sheet .card,.up.bought,.medal.bought,#modal,#upDot,.perk,.perk.chosen,#updateBtn{animation:none}button,#toast{transition:none}}
 @media (max-width:375px){header{gap:6px;padding-left:10px}.stat,.where{gap:3px}.stat b{font-size:16px}.stat svg,.where svg{width:17px;height:17px}.where{font-size:15px}#pips{gap:3px;margin-left:6px}#pips i{width:6px;height:6px}#pips i:last-child{width:8px}}
+header,footer{transition:opacity .25s}
+.scene header,.scene footer{opacity:0;pointer-events:none}
+.scene header button{pointer-events:none}
+.scene #info,.scene #toast{visibility:hidden}
+.steps{display:flex;gap:5px}
+.steps u{width:9px;height:9px;border-radius:50%;background:var(--mute);text-decoration:none}
+.steps u.on{background:var(--ink)}
+.steps u.now{background:none;box-shadow:inset 0 0 0 2.5px var(--ink)}

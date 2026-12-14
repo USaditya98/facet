@@ -53,7 +53,7 @@ function arrange(s) {
   }
 }
 // forms: undefined = random, 'a' or 'b' = always that one, '' = never evolve
-const grow = (s, rand, forms) => s.board.forEach((p, i) => { if (forms !== '' && C.canEvolve(p)) C.evolve(s, i, forms || (rand() < 0.5 ? 'a' : 'b')); });
+const grow = (s, rand, forms) => s.board.forEach((p, i) => { while (forms !== '' && C.canEvolve(p)) C.evolve(s, i, forms || (rand() < 0.5 ? 'a' : 'b')); });
 // only: undefined = random perks, [] = none, ['twin'] = just that one
 function play(planner, seed, limit, only, goal = 80, forms) {
   const rand = C.mulberry(seed), s = C.newGame(), fights = [], losses = [];
