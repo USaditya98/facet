@@ -1,0 +1,255 @@
+'use strict';
+/* Game rules only: no drawing, no DOM. Shared by the app and tools/simulate.js. */
+const Core = (() => {
+  const COLS = 5, MAX_ROWS = 4, WAVES = 8, MAX_LEVEL = 40;
+
+  const TYPES = {
+    tri: { name: 'Triangle', sector: 1, dmg: 10, rate: 1.6, text: 'Fast shots at the nearest enemy in its column.' },
+    circ: { name: 'Circle', sector: 1, dmg: 11, rate: 0.75, text: 'Slow blasts that also hit the columns on each side.' },
+    sq: { name: 'Square', sector: 2, text: 'Does not fight. Raises the energy you earn from enemies.' },
+    dia: { name: 'Diamond', sector: 3, dmg: 6, rate: 1, text: 'A beam that hits and slows everything in its column.' },
+    hex: { name: 'Hexagon', sector: 4, text: 'Does not fight. Strengthens the shapes directly beside it.' },
+  };
+  const ENEMIES = {
+    basic: { name: 'Drone', hp: 1, spd: 1, cost: 1, leak: 1, from: 0 },
+    swarm: { name: 'Dart', hp: 0.35, spd: 1.6, cost: 0.45, leak: 1, from: 2 },
+    tank: { name: 'Slab', hp: 3.4, spd: 0.55, cost: 3, leak: 3, from: 5 },
+    armor: { name: 'Plated', hp: 1.3, spd: 0.8, cost: 1.8, leak: 2, from: 10, armor: true },
+    split: { name: 'Splitter', hp: 1.4, spd: 0.8, cost: 2, leak: 2, from: 17 },
+    boss: { name: 'Boss', hp: 1, spd: 0.42, cost: 0, leak: 99, from: 999 },
+  };
+  const UPGRADES = {
+    power: { name: 'Sharper edges', max: 60, cost: l => Math.ceil(3 * 1.35 ** l), text: l => `All damage +${l * 12}%` },
+    bounty: { name: 'Salvage', max: 60, cost: l => Math.ceil(3 * 1.4 ** l), text: l => `Energy earned +${l * 10}%` },
+    core: { name: 'Thicker wall', max: 10, cost: l => Math.ceil(2 * 1.5 ** l), text: l => `Wall strength ${10 + l * 3}` },
+    rows: { name: 'More ground', max: 2, cost: l => [8, 45][l], text: l => `Board has ${2 + l} rows` },
+    cards: { name: 'Wider choice', max: 1, cost: () => 15, text: l => `${3 + l} shapes on offer` },
+    crit: { name: 'Lucky strike', max: 10, cost: l => Math.ceil(4 * 1.5 ** l), text: l => `${l * 3}% chance of triple damage` },
+    night: { name: 'Night shift', max: 5, cost: l => Math.ceil(3 * 1.6 ** l), text: l => `Energy builds up for ${4 + l * 2} hours while away` },
+  };
+
+  const mulberry = s => () => {
+    s = s + 0x6D2B79F5 | 0;
+    let t = Math.imul(s ^ s >>> 15, 1 | s);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+
+  /* ---------- numbers ---------- */
+  const sectorOf = w => Math.floor(w / WAVES) + 1;
+  const hpBase = w => 30 * 1.23 ** w;
+  const waveReward = w => 24 * 1.13 ** w;
+  const power = l => 2.15 ** (l - 1);
+  const cost = l => 10 * 2 ** (l - 1);
+  const rowsOf = s => 2 + s.up.rows;
+  const maxHp = s => 10 + s.up.core * 3;
+  const ampOf = l => 0.2 + 0.06 * l;
+  const earnOf = l => 0.08 * l;
+
+  function newGame() {
+    const s = {
+      v: 1, w: 0, top: 0, hp: 10, energy: 45, shards: 0, board: Array(COLS * MAX_ROWS).fill(null),
+      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], merges: 0, sound: true, seen: Date.now(),
+    };
+    s.offers = [{ t: 'tri', l: 1 }, { t: 'tri', l: 1 }, { t: 'circ', l: 1 }];
+    return s;
+  }
+
+  const unlocked = s => Object.keys(TYPES).filter(t => TYPES[t].sector <= sectorOf(s.top));
+  const topLevel = s => Math.max(1, ...s.board.map(p => p ? p.l : 0));
+  // Offers keep pace with the base, so late play never needs hundreds of tiny buys.
+  const offerLevel = s => Math.max(1, topLevel(s) - 3);
+  const rerollCost = s => Math.ceil(cost(offerLevel(s)) * 0.3);
+  function offer(s, rand = Math.random) {
+    const bag = [];
+    for (const t of unlocked(s)) for (let i = 0; i < ({ tri: 4, circ: 3, dia: 3, sq: 2, hex: 2 })[t]; i++) bag.push(t);
+    return { t: bag[Math.floor(rand() * bag.length)], l: offerLevel(s) };
+  }
+  function fillOffers(s, rand) { while (s.offers.length < 3 + s.up.cards) s.offers.push(offer(s, rand)); }
+  function reroll(s, rand, free) {
+    if (!free) { if (s.energy < rerollCost(s)) return false; s.energy -= rerollCost(s); }
+    s.offers = []; fillOffers(s, rand); return true;
+  }
+
+  /* ---------- board ---------- */
+  const same = (a, b) => a && b && a.t === b.t && a.l === b.l && a.l < MAX_LEVEL;
+  // src is {offer:i} or {cell:i}. Returns 'place' | 'merge' | 'swap' | 'poor' | 'full' | null
+  function drop(s, src, cell, rand) {
+    if (cell < 0 || cell >= rowsOf(s) * COLS) return null;
+    const there = s.board[cell];
+    if (src.offer !== undefined) {
+      const o = s.offers[src.offer];
+      if (!o) return null;
+      if (s.energy < cost(o.l)) return 'poor';
+      if (there && !same(there, o)) return 'full';
+      s.energy -= cost(o.l);
+      s.board[cell] = { t: o.t, l: there ? o.l + 1 : o.l };
+      if (there) s.merges++;
+      s.offers[src.offer] = offer(s, rand);
+      return there ? 'merge' : 'place';
+    }
+    if (src.cell === cell) return null;
+    const p = s.board[src.cell];
+    if (!p) return null;
+    if (same(p, there)) { s.board[cell] = { t: p.t, l: p.l + 1 }; s.board[src.cell] = null; s.merges++; return 'merge'; }
+    s.board[cell] = p; s.board[src.cell] = there;
+    return there ? 'swap' : 'place';
+  }
+  const sellValue = p => Math.floor(cost(p.l) * 0.6);
+  function sell(s, cell) { const p = s.board[cell]; if (!p) return 0; s.board[cell] = null; const v = sellValue(p); s.energy += v; return v; }
+
+  function neighbours(i) {
+    const c = i % COLS, out = [];
+    if (c > 0) out.push(i - 1);
+    if (c < COLS - 1) out.push(i + 1);
+    if (i >= COLS) out.push(i - COLS);
+    if (i < COLS * (MAX_ROWS - 1)) out.push(i + COLS);
+    return out;
+  }
+  const boost = (s, i) => 1 + neighbours(i).reduce((a, j) => a + (s.board[j] && s.board[j].t === 'hex' ? ampOf(s.board[j].l) : 0), 0);
+  const damage = (s, i) => { const p = s.board[i]; return TYPES[p.t].dmg ? TYPES[p.t].dmg * power(p.l) * boost(s, i) * (1 + s.up.power * 0.12) : 0; };
+  const slowOf = l => Math.min(0.7, 0.32 + 0.03 * l);
+  const earnMult = s => (1 + s.up.bounty * 0.1) * (1 + s.board.reduce((a, p) => a + (p && p.t === 'sq' ? earnOf(p.l) : 0), 0));
+
+  function buyUpgrade(s, k, rand) {
+    const u = UPGRADES[k], l = s.up[k];
+    if (l >= u.max || s.shards < u.cost(l)) return false;
+    s.shards -= u.cost(l); s.up[k]++;
+    if (k === 'core') s.hp += 3;
+    if (k === 'cards') fillOffers(s, rand);
+    return true;
+  }
+
+  /* ---------- waves: the same number always gives the same wave, so a lost wave can be studied ---------- */
+  function wave(w) {
+    const r = mulberry(w * 7919 + 17), boss = w % WAVES === WAVES - 1;
+    const list = [];
+    let budget = (6 + Math.min(14, w * 0.4)) * (boss ? 0.5 : 1);
+    const total = budget * (boss ? 2 : 1);
+    const pool = Object.keys(ENEMIES).filter(k => ENEMIES[k].from <= w);
+    // A wave favours one or two enemy kinds and, often, only some columns.
+    const kinds = [pool[Math.floor(r() * pool.length)], pool[Math.floor(r() * pool.length)]];
+    let cols = [0, 1, 2, 3, 4];
+    const shape = r();
+    if (w > 1 && shape < 0.65) { cols.sort(() => r() - 0.5); cols = cols.slice(0, shape < 0.3 ? 2 : 3); }
+    const span = 9 + Math.min(5, w * 0.1);
+    while (budget > 0.2) {
+      const k = kinds[r() < 0.6 ? 0 : 1], col = cols[Math.floor(r() * cols.length)];
+      const at = r() * span, n = k === 'swarm' ? 3 : 1;
+      for (let i = 0; i < n; i++) list.push({ k, col, at: at + i * 0.35 });
+      budget -= ENEMIES[k].cost * n;
+    }
+    if (boss) list.push({ k: 'boss', col: 2, at: 2, hp: total * 0.55 });
+    list.sort((a, b) => a.at - b.at);
+    return list;
+  }
+
+  function startBattle(s, rand = Math.random) {
+    const spawn = wave(s.w), base = hpBase(s.w);
+    const sum = spawn.reduce((a, e) => a + (e.hp || ENEMIES[e.k].hp), 0);
+    return { w: s.w, t: 0, spawn, next: 0, en: [], shots: [], cool: s.board.map(() => rand() * 0.4), base, per: waveReward(s.w) * earnMult(s) / sum, earned: 0, killed: 0, ev: [], over: null, rand };
+  }
+
+  function hurt(s, b, e, d, quiet) {
+    if (e.dead) return;
+    const crit = b.rand() < s.up.crit * 0.03;
+    if (crit) d *= 3;
+    if (e.armor) d = Math.max(d * 0.2, d - e.armor);
+    e.hp -= d; e.flash = 0.1;
+    b.ev.push({ k: 'hit', e, crit, quiet });
+    if (e.hp > 0) return;
+    e.dead = true; b.killed++;
+    const gain = e.worth * b.per;
+    s.energy += gain; b.earned += gain;
+    b.ev.push({ k: 'kill', e, gain });
+    if (e.k === 'split') for (const side of [-1, 1]) {
+      const col = Math.max(0, Math.min(COLS - 1, e.col + side));
+      b.en.push(foe(b, { k: 'swarm', col }, e.p, 0, e.x));
+    }
+  }
+  function foe(b, q, p = 0, worth, x) {
+    const E = ENEMIES[q.k], hp = (q.hp || E.hp) * b.base;
+    return { k: q.k, col: q.col, x: x === undefined ? q.col : x, p, hp, max: hp, spd: E.spd / 9, leak: E.leak, armor: E.armor ? b.base * 0.14 : 0,
+      worth: worth === undefined ? (q.hp || E.hp) : worth, slow: 0, slowT: 0, flash: 0, dead: false, hop: 3.5 };
+  }
+  const front = (b, ok) => b.en.reduce((m, e) => !e.dead && e.p > 0.02 && ok(e) && (!m || e.p > m.p) ? e : m, null);
+
+  function step(s, b, dt) {
+    if (b.over) return;
+    b.t += dt;
+    while (b.next < b.spawn.length && b.spawn[b.next].at <= b.t) b.en.push(foe(b, b.spawn[b.next++]));
+    for (let i = 0; i < rowsOf(s) * COLS; i++) {
+      const p = s.board[i];
+      if (!p || !TYPES[p.t].rate) continue;
+      b.cool[i] -= dt;
+      if (b.cool[i] > 0) continue;
+      const c = i % COLS, e = front(b, p.t === 'circ' ? q => Math.abs(q.col - c) <= 1 : q => q.col === c);
+      if (!e) { b.cool[i] = 0; continue; }
+      b.cool[i] += 1 / TYPES[p.t].rate;
+      const d = damage(s, i);
+      b.ev.push({ k: 'fire', i, t: p.t, e });
+      if (p.t === 'dia') for (const q of b.en.slice()) { if (q.col === c && !q.dead && q.p > 0.02) { q.slow = Math.max(q.slowT > 0 ? q.slow : 0, slowOf(p.l) * (q.k === 'boss' ? 0.5 : 1)); q.slowT = 1.3; hurt(s, b, q, d, true); } }
+      else b.shots.push({ t: p.t, i, e, d, age: 0, life: p.t === 'tri' ? 0.16 : 0.38 });
+    }
+    for (const h of b.shots) {
+      h.age += dt;
+      if (h.age < h.life) continue;
+      h.done = true;
+      if (h.t === 'tri') hurt(s, b, h.e, h.d);
+      else {
+        const at = h.e;
+        b.ev.push({ k: 'blast', x: at.x, p: at.p });
+        for (const q of b.en.slice()) if (!q.dead && Math.abs(q.col - at.col) <= 1 && Math.abs(q.p - at.p) < 0.17) hurt(s, b, q, q === at ? h.d : h.d * 0.65, q !== at);
+      }
+    }
+    b.shots = b.shots.filter(h => !h.done);
+    for (const e of b.en) {
+      if (e.dead) continue;
+      e.flash = Math.max(0, e.flash - dt); e.slowT -= dt;
+      e.p += e.spd * dt * (e.slowT > 0 ? 1 - e.slow : 1);
+      if (e.k === 'boss' && (e.hop -= dt) <= 0) { e.hop = 3.5; e.col = e.col === 0 ? 1 : e.col === COLS - 1 ? COLS - 2 : e.col + (b.rand() < 0.5 ? -1 : 1); }
+      e.x += (e.col - e.x) * Math.min(1, dt * 5);
+      if (e.p >= 1) { e.dead = true; s.hp -= e.leak; b.ev.push({ k: 'leak', e }); }
+    }
+    b.en = b.en.filter(e => !e.dead);
+    if (s.hp <= 0) finish(s, b, false);
+    else if (b.next >= b.spawn.length && !b.en.length) finish(s, b, true);
+  }
+
+  function finish(s, b, win) {
+    const was = sectorOf(s.w);
+    b.over = { win, shards: 0, earned: b.earned, unlock: null, boss: s.w % WAVES === WAVES - 1, from: s.w };
+    if (win) {
+      if (s.w >= s.top) {
+        b.over.shards = b.over.boss ? 5 + was : 1;
+        s.shards += b.over.shards;
+        s.top = s.w + 1;
+        if (sectorOf(s.top) > was) b.over.unlock = Object.keys(TYPES).find(t => TYPES[t].sector === was + 1) || null;
+      }
+      s.w++;
+      if (sectorOf(s.w) !== was) s.hp = maxHp(s);
+    } else {
+      // A loss costs ground, never pieces.
+      // It always pays something, so nobody can get permanently stuck.
+      const least = waveReward(s.w) * earnMult(s) * 0.3;
+      if (b.earned < least) { s.energy += least - b.earned; b.over.earned = least; }
+      s.w = Math.max((was - 1) * WAVES, s.w - 2);
+      s.hp = maxHp(s);
+    }
+    if (b.over.unlock) { s.offers = s.offers.map((o, i) => i ? o : { t: b.over.unlock, l: o.l }); }
+  }
+
+  const awayHours = s => 4 + s.up.night * 2;
+  function collectAway(s, now = Date.now()) {
+    const min = Math.min(awayHours(s) * 60, (now - s.seen) / 60000);
+    s.seen = now;
+    if (!(min >= 5) || !s.top) return null;
+    const energy = Math.floor(waveReward(s.w) * earnMult(s) * 0.02 * min);
+    s.energy += energy;
+    return { energy, min: Math.floor(min) };
+  }
+
+  return { COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, UPGRADES, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
+    fillOffers, reroll, same, drop, sell, sellValue, neighbours, boost, damage, earnMult, buyUpgrade, wave, startBattle, step, collectAway, awayHours };
+})();
+if (typeof module !== 'undefined') module.exports = Core;

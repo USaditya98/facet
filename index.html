@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Facet</title>
+<meta name="description" content="Merge shapes, plan your board, hold the wall.">
+<meta name="theme-color" content="#DCE4EF">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Facet">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main id="stage">
+  <canvas id="game" aria-label="Game board"></canvas>
+
+  <header id="top">
+    <div class="stat"><b id="energy">0</b><span>energy</span></div>
+    <div class="where"><b id="sector">Sector 1</b><div id="pips" role="img"></div></div>
+    <div class="stat"><b id="shards">0</b><span>shards</span></div>
+    <button id="menuBtn" aria-label="Menu"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+  </header>
+
+  <div id="info" aria-live="polite"></div>
+
+  <footer id="bottom">
+    <button id="upBtn">Upgrades<i id="upDot" hidden></i></button>
+    <button id="fightBtn" class="primary">Fight</button>
+    <button id="rerollBtn">Reroll<small id="rerollCost"></small></button>
+  </footer>
+
+  <section id="modal" hidden><div class="card" role="dialog" aria-modal="true" id="card" tabindex="-1"></div></section>
+  <div id="toast" role="status"></div>
+</main>
+<script src="core.js"></script>
+<script src="ui.js"></script>
+</body>
+</html>
