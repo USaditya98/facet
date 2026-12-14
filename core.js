@@ -1,7 +1,7 @@
 'use strict';
 /* Game rules only: no drawing, no DOM. Shared by the app and tools/simulate.js. */
 const Core = (() => {
-  const VERSION = '1.7'; // set by tools/release.js; must match ui.js
+  const VERSION = '1.8'; // set by tools/release.js; must match ui.js
   const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 40, EVOLVE = 10;
 
   const TYPES = {
@@ -27,6 +27,7 @@ const Core = (() => {
     medic: { name: 'Medic', hp: 1.2, spd: 0.75, cost: 2, leak: 1, from: 13, text: 'Heals other enemies near it. Circles and diamonds can reach it behind the front line.' },
     split: { name: 'Splitter', hp: 1.4, spd: 0.8, cost: 2, leak: 2, from: 17, text: 'Breaks into two darts, one column to each side.' },
     jammer: { name: 'Jammer', hp: 1.3, spd: 0.8, cost: 2, leak: 1, from: 21, text: 'Keeps switching off the front attacker in its column. Put a second one behind it.' },
+    gold: { name: 'Golden star', hp: 2.2, spd: 0, cost: 0, leak: 0, from: 1e9, text: 'Rare. Dashes across the columns and never hits your wall. Catch it for a big reward.' },
     boss: { name: 'Boss', hp: 1, spd: 0.42, cost: 0, leak: 99, from: 999 },
   };
   // Bosses take turns, one per sector. All of them switch columns, and one breach ends the wave.
@@ -64,6 +65,35 @@ const Core = (() => {
     spectrum: { name: 'Full spectrum', sector: 4, text: 'With all five kinds of shape on your board, all damage is up 25%.' },
   };
 
+  // Achievements: three tiers each. "at" reads progress straight from the save wherever it can,
+  // so things done before achievements existed still count.
+  const PAY = [1, 2, 4];
+  const MEDALS = {
+    waves: { name: 'Front line', tiers: [10, 40, 100], text: n => `Clear ${n} waves`, at: s => s.top },
+    bosses: { name: 'Giant slayer', tiers: [1, 5, 12], text: n => n === 1 ? 'Beat a boss' : `Beat ${n} bosses`, at: s => Math.floor(s.top / WAVES) },
+    merges: { name: 'Fusion', tiers: [25, 250, 1500], text: n => `Merge ${n} times`, at: s => s.merges },
+    level: { name: 'High rise', tiers: [5, 10, 18], text: n => `Build a level ${n} shape`, at: s => s.stats.best },
+    evolved: { name: 'New form', tiers: [1, 10, 40], text: n => n === 1 ? 'Evolve a shape' : `Evolve ${n} shapes`, at: s => s.stats.evolved },
+    kills: { name: 'Clean sweep', tiers: [100, 1500, 8000], text: n => `Destroy ${n} enemies`, at: s => s.stats.kills },
+    clean: { name: 'Untouched', tiers: [5, 30, 100], text: n => `Clear ${n} waves with no wall damage`, at: s => s.stats.clean },
+    streak: { name: 'On fire', tiers: [10, 25, 45], text: n => `Get a streak of ${n}`, at: s => s.stats.streak },
+    perks: { name: 'Collector', tiers: [1, 5, 13], text: n => n === 1 ? 'Choose a perk' : `Own ${n} perks`, at: s => s.perks.length },
+    pure: { name: 'Purist', tiers: [1, 10, 30], text: n => `Clear ${n === 1 ? 'a wave' : `${n} waves`} with one kind of attacker`, at: s => s.stats.pure },
+    few: { name: 'Small army', tiers: [1, 5, 20], text: n => `From sector 2, clear ${n === 1 ? 'a wave' : `${n} waves`} with 5 shapes or fewer`, at: s => s.stats.few },
+    golds: { name: 'Star catcher', tiers: [1, 8, 25], text: n => n === 1 ? 'Catch a golden star' : `Catch ${n} golden stars`, at: s => s.stats.golds },
+    duels: { name: 'Rival', tiers: [1, 3, 10], text: n => n === 1 ? "Beat a friend's challenge" : `Beat ${n} different challenges`, at: s => s.stats.duels.length },
+  };
+  // Where one achievement stands: the tier being worked on, how far along it is, and whether it can be claimed.
+  function medal(s, k) {
+    const M = MEDALS[k], tier = s.medals[k] || 0, done = tier >= M.tiers.length, goal = M.tiers[Math.min(tier, M.tiers.length - 1)], at = M.at(s);
+    return { tier, done, goal, at: Math.min(at, goal), ready: !done && at >= goal, pay: PAY[tier] || 0, text: M.text(goal) };
+  }
+  const readyMedals = s => s.ch ? [] : Object.keys(MEDALS).filter(k => medal(s, k).ready);
+  function claimMedal(s, k) {
+    const m = medal(s, k); if (s.ch || !m.ready) return 0;
+    s.medals[k] = m.tier + 1; s.shards += m.pay; return m.pay;
+  }
+
   const mulberry = s => () => {
     s = s + 0x6D2B79F5 | 0;
     let t = Math.imul(s ^ s >>> 15, 1 | s);
@@ -85,7 +115,7 @@ const Core = (() => {
   function newGame() {
     const s = {
       v: 2, w: 0, top: 0, hp: 10, energy: 45, shards: 0, board: Array(COLS * MAX_ROWS).fill(null),
-      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, merges: 0, sound: true, seen: Date.now(),
+      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, merges: 0, medals: {}, stats: { best: 1, evolved: 0, kills: 0, clean: 0, streak: 0, pure: 0, few: 0, golds: 0, dry: 0, wins: 0, losses: 0, duels: [] }, sound: true, seen: Date.now(),
     };
     s.offers = [{ t: 'tri', l: 1 }, { t: 'tri', l: 1 }, { t: 'circ', l: 1 }];
     return s;
@@ -97,6 +127,9 @@ const Core = (() => {
     const fresh = newGame(), s = { ...fresh, ...old, v: 2, up: { ...fresh.up, ...old.up }, board: fresh.board };
     const wide = old.v === 1 ? 5 : COLS;
     old.board.forEach((p, i) => { if (p) s.board[Math.floor(i / wide) * COLS + i % wide] = p; });
+    s.medals = { ...old.medals }; s.stats = { ...fresh.stats, ...old.stats };
+    const on = s.board.filter(Boolean);
+    s.stats.best = Math.max(s.stats.best, ...on.map(p => p.l)); s.stats.evolved = Math.max(s.stats.evolved, on.filter(p => p.f).length);
     return s;
   }
 
@@ -138,7 +171,7 @@ const Core = (() => {
   // Merging keeps a form. If the two differ, the shape you drop onto wins.
   const merged = (there, p) => { const f = there.f || p.f; return f ? { t: p.t, l: p.l + 1, f } : { t: p.t, l: p.l + 1 }; };
   const canEvolve = p => !!p && p.l >= EVOLVE && !p.f;
-  function evolve(s, cell, f) { const p = s.board[cell]; if (!canEvolve(p) || !FORMS[p.t][f]) return false; p.f = f; return true; }
+  function evolve(s, cell, f) { const p = s.board[cell]; if (!canEvolve(p) || !FORMS[p.t][f]) return false; p.f = f; s.stats.evolved++; return true; }
   const refundOf = (s, cell, l) => has(s, 'refund') && cell < COLS ? cost(l) * 0.25 : 0;
   // src is {offer:i} or {cell:i}. Returns 'place' | 'merge' | 'swap' | 'poor' | 'full' | null
   function drop(s, src, cell, rand) {
@@ -151,6 +184,7 @@ const Core = (() => {
       if (there && !same(there, o)) return 'full';
       s.energy -= cost(o.l);
       s.board[cell] = there ? merged(there, o) : { t: o.t, l: o.l };
+      s.stats.best = Math.max(s.stats.best, s.board[cell].l);
       if (there) { s.merges++; s.energy += refundOf(s, cell, o.l); }
       s.offers[src.offer] = offer(s, rand);
       return there ? 'merge' : 'place';
@@ -158,7 +192,7 @@ const Core = (() => {
     if (src.cell === cell) return null;
     const p = s.board[src.cell];
     if (!p) return null;
-    if (same(p, there)) { s.board[cell] = merged(there, p); s.board[src.cell] = null; s.merges++; s.energy += refundOf(s, cell, p.l); return 'merge'; }
+    if (same(p, there)) { s.board[cell] = merged(there, p); s.board[src.cell] = null; s.stats.best = Math.max(s.stats.best, p.l + 1); s.merges++; s.energy += refundOf(s, cell, p.l); return 'merge'; }
     s.board[cell] = p; s.board[src.cell] = there;
     return there ? 'swap' : 'place';
   }
@@ -247,10 +281,14 @@ const Core = (() => {
     return firsts[w];
   }
 
+  // The longer it is since the last golden star, the likelier the next one, so nobody waits for ever.
+  const goldChance = s => s.ch || s.w < 3 || s.w % WAVES === WAVES - 1 ? 0 : 0.04 + 0.012 * s.stats.dry;
   function startBattle(s, rand = Math.random) {
+    const star = rand() < goldChance(s) ? { at: 2 + rand() * 5, dir: rand() < 0.5 ? 1 : -1, p: 0.2 + rand() * 0.25 } : null;
+    if (!s.ch) s.stats.dry = star ? 0 : s.stats.dry + 1;
     const spawn = wave(s.w), base = hpBase(s.w);
     const sum = spawn.reduce((a, e) => a + (e.hp || ENEMIES[e.k].hp), 0);
-    return { w: s.w, t: 0, spawn, next: 0, en: [], shots: [], cool: s.board.map(() => rand() * 0.4), jam: s.board.map(() => 0), base, per: waveReward(s.w) * earnMult(s) / sum, total: waveReward(s.w) * earnMult(s), earned: 0, killed: 0, ev: [], over: null, rand };
+    return { w: s.w, t: 0, spawn, next: 0, en: [], shots: [], cool: s.board.map(() => rand() * 0.4), jam: s.board.map(() => 0), base, per: waveReward(s.w) * earnMult(s) / sum, total: waveReward(s.w) * earnMult(s), earned: 0, killed: 0, run: 0, last: -9, leaked: false, star, ev: [], over: null, rand };
   }
 
   function hurt(s, b, e, d, quiet, o = {}) {
@@ -277,10 +315,13 @@ const Core = (() => {
       }
       return;
     }
-    e.dead = true; b.killed++;
-    const gain = e.worth * b.per;
+    e.dead = true; b.killed++; s.stats.kills++;
+    b.run = b.t - b.last < 1.3 ? b.run + 1 : 1; b.last = b.t; s.stats.streak = Math.max(s.stats.streak, b.run);
+    const star = e.k === 'gold';
+    if (star) { s.stats.golds++; s.shards += 2; }
+    const gain = star ? b.total : e.worth * b.per;
     s.energy += gain; b.earned += gain;
-    b.ev.push({ k: 'kill', e, gain });
+    b.ev.push({ k: 'kill', e, gain, run: b.run });
     if (e.k === 'split') for (const side of [-1, 1]) {
       const col = Math.max(0, Math.min(COLS - 1, e.col + side));
       b.en.push(foe(b, { k: 'swarm', col }, e.p, 0, e.x));
@@ -297,7 +338,7 @@ const Core = (() => {
     const column = () => { const o = []; for (let r = 0; r < rowsOf(s); r++) { const i = r * COLS + e.col; if (s.board[i] && TYPES[s.board[i].t].rate) o.push(i); } return o; };
     e.act = 1.6;
     if (e.k === 'medic') {
-      const who = b.en.filter(q => q !== e && !q.dead && !q.boss && q.k !== 'medic' && q.hp < q.max && Math.abs(q.col - e.col) <= 1 && Math.abs(q.p - e.p) < 0.4);
+      const who = b.en.filter(q => q !== e && !q.dead && !q.boss && q.k !== 'medic' && q.k !== 'gold' && q.hp < q.max && Math.abs(q.col - e.col) <= 1 && Math.abs(q.p - e.p) < 0.4);
       for (const q of who) q.hp = Math.min(q.max, q.hp + q.max * 0.12);
       if (who.length) b.ev.push({ k: 'heal', e, who });
     } else if (e.k === 'jammer') {
@@ -314,11 +355,15 @@ const Core = (() => {
       b.ev.push({ k: 'jam', e, cells, all: true });
     } else e.act = 1e9;
   }
-  const front = (b, ok) => b.en.reduce((m, e) => !e.dead && e.p > 0.02 && ok(e) && (!m || e.p > m.p) ? e : m, null);
+  const front = (b, ok) => b.en.reduce((m, e) => !e.dead && e.p > 0.02 && ok(e) && (!m || e.p + (e.k === 'gold') > m.p + (m.k === 'gold')) ? e : m, null);
 
   function step(s, b, dt) {
     if (b.over) return;
     b.t += dt;
+    if (b.star && b.t >= b.star.at) {
+      const g = foe(b, { k: 'gold', col: -9 }, b.star.p, 0, b.star.dir > 0 ? -0.7 : COLS - 0.3);
+      g.dir = b.star.dir; b.en.push(g); b.star = null; b.ev.push({ k: 'star', e: g });
+    }
     while (b.next < b.spawn.length && b.spawn[b.next].at <= b.t) b.en.push(foe(b, b.spawn[b.next++]));
     for (let i = 0; i < rowsOf(s) * COLS; i++) {
       const p = s.board[i];
@@ -359,11 +404,17 @@ const Core = (() => {
       if (e.dead) continue;
       e.flash = Math.max(0, e.flash - dt); e.slowT -= dt;
       if (e.burnT > 0) { e.burnT -= dt; e.tick += dt; if (e.tick >= 0.25) { e.tick -= 0.25; if (!e.shield) hurt(s, b, e, e.burn * 0.25, true, { burn: true }); if (e.dead) continue; } }
+      if (e.k === 'gold') {
+        e.x += e.dir * dt * 1.4 * (e.slowT > 0 ? 1 - e.slow * 0.5 : 1);
+        e.col = e.x > -0.4 && e.x < COLS - 0.6 ? Math.round(e.x) : -9;
+        if (e.x < -0.8 || e.x > COLS - 0.2) { e.dead = true; b.ev.push({ k: 'escape', e }); }
+        continue;
+      }
       e.p += e.spd * dt * (e.slowT > 0 ? 1 - e.slow : 1);
       if (e.p > 0.06 && (e.act -= dt) <= 0) act(s, b, e);
       if (e.k === 'boss' && (e.hop -= dt) <= 0) { e.hop = 3.5; e.col = e.col === 0 ? 1 : e.col === COLS - 1 ? COLS - 2 : e.col + (b.rand() < 0.5 ? -1 : 1); }
       e.x += (e.col - e.x) * Math.min(1, dt * 5);
-      if (e.p >= 1) { e.dead = true; s.hp -= e.leak; b.ev.push({ k: 'leak', e });
+      if (e.p >= 1) { e.dead = true; b.leaked = true; s.hp -= e.leak; b.ev.push({ k: 'leak', e });
         if (has(s, 'spikes')) { b.ev.push({ k: 'spike', col: e.col }); for (const q of b.en.slice()) if (!q.dead && q.col === e.col) hurt(s, b, q, b.base * 3, true); } }
     }
     b.en = b.en.filter(e => !e.dead);
@@ -379,9 +430,13 @@ const Core = (() => {
       if (win) { s.ch.waves++; s.w++; mend(); } else s.ch.part = Math.min(99, Math.floor(100 * b.earned / b.total));
       return;
     }
-    s.rolled = false;
+    s.rolled = false; s.stats[win ? 'wins' : 'losses']++;
     b.over = { win, shards: 0, earned: b.earned, unlock: null, boss: s.w % WAVES === WAVES - 1, from: s.w };
     if (win) {
+      const on = s.board.filter(Boolean);
+      if (!b.leaked) s.stats.clean++;
+      if (new Set(on.filter(p => TYPES[p.t].dmg).map(p => p.t)).size === 1) s.stats.pure++;
+      if (s.w >= WAVES && on.length <= 5) s.stats.few++;
       if (s.w >= s.top) {
         b.over.shards = b.over.boss ? 5 + was : 1;
         s.shards += b.over.shards;
@@ -439,7 +494,7 @@ const Core = (() => {
     return { energy, min: Math.floor(min) };
   }
 
-  return { VERSION, EVOLVE, FORMS, upgradeSave, canEvolve, evolve, supports, score, packChallenge, readChallenge, COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, BOSSES, SHIELD, bossOf, introduces, UPGRADES, PERKS, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
+  return { VERSION, MEDALS, medal, readyMedals, claimMedal, EVOLVE, FORMS, upgradeSave, canEvolve, evolve, supports, score, packChallenge, readChallenge, COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, BOSSES, SHIELD, bossOf, introduces, UPGRADES, PERKS, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
     fillOffers, reroll, same, drop, sell, sellValue, neighbours, boost, damage, earnMult, buyUpgrade, wave, startBattle, step, collectAway, awayHours };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

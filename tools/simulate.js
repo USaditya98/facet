@@ -60,6 +60,7 @@ function play(planner, seed, limit, only, goal = 80, forms) {
   let secs = 0, n = 0;
   if (only) s.perks = [...only];
   while (s.top < goal && n < limit) {
+    if (!only) for (const k of C.readyMedals(s)) while (C.claimMedal(s, k)) ;
     for (const k of ['rows', 'cards', 'power', 'bounty', 'crit', 'core']) while (C.buyUpgrade(s, k, rand)) ;
     if (!only) while (C.perksOwed(s)) { const q = C.perkChoices(s); C.takePerk(s, q[Math.floor(rand() * q.length)]); }
     shop(s, rand, planner);
