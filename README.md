@@ -9,6 +9,12 @@ Merge shapes, plan your board around the next wave, and hold the wall.
 
 Then open http://localhost:5173. There is nothing to install or build.
 
+## Publish a new version
+
+    node tools/release.js 1.4
+
+Then commit and push to `main`. Open copies of the game show an Update button.
+
 ## Files
 
 - `core.js`: game rules and balance

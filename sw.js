@@ -12,8 +12,10 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  if (req.url.endsWith('/version.json')) return; // update checks must never see a saved copy
   const key = req.mode === 'navigate' ? './' : req;
-  const fresh = fetch(req).then(async res => {
+  // no-cache: ask the server every time, so a restart after an update always gets the new files
+  const fresh = fetch(req.url, { cache: 'no-cache' }).then(async res => {
     if (res.ok) await (await caches.open(CACHE)).put(key, res.clone());
     return res;
   });

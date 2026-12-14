@@ -11,13 +11,23 @@ const Core = (() => {
     hex: { name: 'Hexagon', sector: 4, text: 'Does not fight. Strengthens the shapes directly beside it.' },
   };
   const ENEMIES = {
-    basic: { name: 'Drone', hp: 1, spd: 1, cost: 1, leak: 1, from: 0 },
-    swarm: { name: 'Dart', hp: 0.35, spd: 1.6, cost: 0.45, leak: 1, from: 2 },
-    tank: { name: 'Slab', hp: 3.4, spd: 0.55, cost: 3, leak: 3, from: 5 },
-    armor: { name: 'Plated', hp: 1.3, spd: 0.8, cost: 1.8, leak: 2, from: 10, armor: true },
-    split: { name: 'Splitter', hp: 1.4, spd: 0.8, cost: 2, leak: 2, from: 17 },
+    basic: { name: 'Drone', hp: 1, spd: 1, cost: 1, leak: 1, from: 0, text: 'No tricks.' },
+    swarm: { name: 'Dart', hp: 0.35, spd: 1.6, cost: 0.45, leak: 1, from: 2, text: 'Small and fast, in threes. Circles and diamonds clear them.' },
+    tank: { name: 'Slab', hp: 3.4, spd: 0.55, cost: 3, leak: 3, from: 5, text: 'Slow, with lots of health.' },
+    armor: { name: 'Plated', hp: 1.3, spd: 0.8, cost: 1.8, leak: 2, from: 10, armor: true, text: 'Plating blocks part of every hit. Use a few high-level shapes.' },
+    medic: { name: 'Medic', hp: 1.2, spd: 0.75, cost: 2, leak: 1, from: 13, text: 'Heals other enemies near it. Circles and diamonds can reach it behind the front line.' },
+    split: { name: 'Splitter', hp: 1.4, spd: 0.8, cost: 2, leak: 2, from: 17, text: 'Breaks into two darts, one column to each side.' },
+    jammer: { name: 'Jammer', hp: 1.3, spd: 0.8, cost: 2, leak: 1, from: 21, text: 'Keeps switching off the front attacker in its column. Put a second one behind it.' },
     boss: { name: 'Boss', hp: 1, spd: 0.42, cost: 0, leak: 99, from: 999 },
   };
+  // Bosses take turns, one per sector. All of them switch columns, and one breach ends the wave.
+  const BOSSES = {
+    cleave: { name: 'The Cleaver', hp: 1, text: 'Splits in two at half health. Defend more than one column.' },
+    bulwark: { name: 'The Bulwark', hp: 0.8, text: 'Its shield blocks whole hits, big or small, and returns once at half health. Fast triangles break it soonest.' },
+    brood: { name: 'The Brood', hp: 0.85, text: 'Keeps calling darts into the columns around it. Bring circles or diamonds.' },
+    hush: { name: 'The Hush', hp: 0.85, text: 'Switches off every shape in its column for a moment. Spread your damage out.' },
+  };
+  const SHIELD = 14;
   const UPGRADES = {
     power: { name: 'Sharper edges', max: 60, cost: l => Math.ceil(3 * 1.35 ** l), text: l => `All damage +${l * 12}%` },
     bounty: { name: 'Salvage', max: 60, cost: l => Math.ceil(3 * 1.4 ** l), text: l => `Energy earned +${l * 10}%` },
@@ -176,6 +186,9 @@ const Core = (() => {
     const pool = Object.keys(ENEMIES).filter(k => ENEMIES[k].from <= w);
     // A wave favours one or two enemy kinds and, often, only some columns.
     const kinds = [pool[Math.floor(r() * pool.length)], pool[Math.floor(r() * pool.length)]];
+    // Medics only make sense with someone to heal.
+    if (kinds[0] === 'medic') kinds.reverse();
+    if (kinds[0] === 'medic') kinds[0] = 'tank';
     let cols = [0, 1, 2, 3, 4];
     const shape = r();
     if (w > 1 && shape < 0.65) { cols.sort(() => r() - 0.5); cols = cols.slice(0, shape < 0.3 ? 2 : 3); }
@@ -186,19 +199,31 @@ const Core = (() => {
       for (let i = 0; i < n; i++) list.push({ k, col, at: at + i * 0.35 });
       budget -= ENEMIES[k].cost * n;
     }
-    if (boss) list.push({ k: 'boss', col: 2, at: 2, hp: total * 0.55 });
+    if (boss) list.push({ k: 'boss', boss: bossOf(w), col: 2, at: 2, hp: total * 0.55 * BOSSES[bossOf(w)].hp });
     list.sort((a, b) => a.at - b.at);
     return list;
+  }
+
+  const bossOf = w => Object.keys(BOSSES)[(sectorOf(w) - 1) % 4];
+  // Enemy kinds that appear for the first time in wave w.
+  const firsts = [];
+  function introduces(w) {
+    while (firsts.length <= w) {
+      const known = new Set(firsts.flat());
+      firsts.push([...new Set(wave(firsts.length).map(e => e.k))].filter(k => k !== 'boss' && !known.has(k)));
+    }
+    return firsts[w];
   }
 
   function startBattle(s, rand = Math.random) {
     const spawn = wave(s.w), base = hpBase(s.w);
     const sum = spawn.reduce((a, e) => a + (e.hp || ENEMIES[e.k].hp), 0);
-    return { w: s.w, t: 0, spawn, next: 0, en: [], shots: [], cool: s.board.map(() => rand() * 0.4), base, per: waveReward(s.w) * earnMult(s) / sum, earned: 0, killed: 0, ev: [], over: null, rand };
+    return { w: s.w, t: 0, spawn, next: 0, en: [], shots: [], cool: s.board.map(() => rand() * 0.4), jam: s.board.map(() => 0), base, per: waveReward(s.w) * earnMult(s) / sum, earned: 0, killed: 0, ev: [], over: null, rand };
   }
 
   function hurt(s, b, e, d, quiet) {
     if (e.dead) return;
+    if (e.shield > 0) { e.shield--; b.ev.push({ k: e.shield ? 'block' : 'unshield', e }); return; }
     const crit = b.rand() < s.up.crit * 0.03;
     if (crit) d *= 3;
     if (e.slowT > 0 && has(s, 'chill')) d *= 1.25;
@@ -207,7 +232,19 @@ const Core = (() => {
     e.hp -= d; e.flash = 0.1;
     if (e.k !== 'boss' && e.hp < e.max * 0.2 && has(s, 'finisher')) e.hp = 0;
     b.ev.push({ k: 'hit', e, crit, quiet });
-    if (e.hp > 0) return;
+    if (e.hp > 0) {
+      if (e.boss && !e.turned && e.hp <= e.max / 2) {
+        e.turned = true;
+        if (e.boss === 'bulwark') { e.shield = SHIELD; e.slowT = 0; b.ev.push({ k: 'shield', e }); }
+        if (e.boss === 'cleave') {
+          const at = e.col, twin = foe(b, { k: 'boss', boss: 'cleave', col: Math.min(COLS - 1, at + 1) }, e.p, e.worth / 2, e.x);
+          e.col = Math.max(0, at - 1); e.worth /= 2; e.hp /= 2; e.max = e.hp; e.half = true;
+          Object.assign(twin, { hp: e.hp, max: e.hp, turned: true, half: true }); b.en.push(twin);
+          b.ev.push({ k: 'cleave', e });
+        }
+      }
+      return;
+    }
     e.dead = true; b.killed++;
     const gain = e.worth * b.per;
     s.energy += gain; b.earned += gain;
@@ -220,7 +257,30 @@ const Core = (() => {
   function foe(b, q, p = 0, worth, x) {
     const E = ENEMIES[q.k], hp = (q.hp || E.hp) * b.base;
     return { k: q.k, col: q.col, x: x === undefined ? q.col : x, p, hp, max: hp, spd: E.spd / 9, leak: Math.round(E.leak * (1 + (sectorOf(b.w) - 1) * 0.3)), armor: E.armor ? b.base * 0.14 : 0,
-      worth: worth === undefined ? (q.hp || E.hp) : worth, slow: 0, slowT: 0, flash: 0, dead: false, hop: 3.5 };
+      worth: worth === undefined ? (q.hp || E.hp) : worth, slow: 0, slowT: 0, flash: 0, dead: false, hop: 3.5,
+      boss: q.boss, act: q.k === 'medic' ? 0.8 : 2.5, shield: q.boss === 'bulwark' ? SHIELD : 0, turned: false };
+  }
+  // Special moves. "act" counts down to the next one.
+  function act(s, b, e) {
+    const column = () => { const o = []; for (let r = 0; r < rowsOf(s); r++) { const i = r * COLS + e.col; if (s.board[i] && TYPES[s.board[i].t].rate) o.push(i); } return o; };
+    e.act = 1.6;
+    if (e.k === 'medic') {
+      const who = b.en.filter(q => q !== e && !q.dead && !q.boss && q.k !== 'medic' && q.hp < q.max && Math.abs(q.col - e.col) <= 1 && Math.abs(q.p - e.p) < 0.4);
+      for (const q of who) q.hp = Math.min(q.max, q.hp + q.max * 0.12);
+      if (who.length) b.ev.push({ k: 'heal', e, who });
+    } else if (e.k === 'jammer') {
+      e.act = 3;
+      const i = column().find(q => b.jam[q] <= 0);
+      if (i !== undefined) { b.jam[i] = 1.8; b.ev.push({ k: 'jam', e, cells: [i] }); }
+    } else if (e.boss === 'brood') {
+      e.act = 4.2;
+      for (const d of [-1, 0, 1]) if (e.col + d >= 0 && e.col + d < COLS) b.en.push(foe(b, { k: 'swarm', col: e.col + d }, e.p, 0, e.x));
+      b.ev.push({ k: 'call', e });
+    } else if (e.boss === 'hush') {
+      e.act = 4.5;
+      const cells = column(); for (const i of cells) b.jam[i] = 2.4;
+      b.ev.push({ k: 'jam', e, cells, all: true });
+    } else e.act = 1e9;
   }
   const front = (b, ok) => b.en.reduce((m, e) => !e.dead && e.p > 0.02 && ok(e) && (!m || e.p > m.p) ? e : m, null);
 
@@ -230,6 +290,7 @@ const Core = (() => {
     while (b.next < b.spawn.length && b.spawn[b.next].at <= b.t) b.en.push(foe(b, b.spawn[b.next++]));
     for (let i = 0; i < rowsOf(s) * COLS; i++) {
       const p = s.board[i];
+      if (b.jam[i] > 0) { b.jam[i] -= dt; continue; }
       if (!p || !TYPES[p.t].rate) continue;
       b.cool[i] -= dt;
       if (b.cool[i] > 0) continue;
@@ -238,7 +299,7 @@ const Core = (() => {
       b.cool[i] += 1 / rateOf(s, p.t);
       const d = damage(s, i);
       b.ev.push({ k: 'fire', i, t: p.t, e });
-      if (p.t === 'dia') for (const q of b.en.slice()) { if (q.col === c && !q.dead && q.p > 0.02) { q.slow = Math.max(q.slowT > 0 ? q.slow : 0, slowOf(p.l) * (q.k === 'boss' ? 0.5 : 1)); q.slowT = 1.3; hurt(s, b, q, d, true); } }
+      if (p.t === 'dia') for (const q of b.en.slice()) { if (q.col === c && !q.dead && q.p > 0.02) { if (!q.shield) q.slow = Math.max(q.slowT > 0 ? q.slow : 0, slowOf(p.l) * (q.k === 'boss' ? 0.5 : 1)); if (!q.shield) q.slowT = 1.3; hurt(s, b, q, d, true); } }
       else {
         b.shots.push({ t: p.t, i, e, d, age: 0, life: p.t === 'tri' ? 0.16 : 0.38 });
         const also = p.t === 'tri' && has(s, 'twin') && front(b, q => q.col === c && q !== e);
@@ -262,6 +323,7 @@ const Core = (() => {
       if (e.dead) continue;
       e.flash = Math.max(0, e.flash - dt); e.slowT -= dt;
       e.p += e.spd * dt * (e.slowT > 0 ? 1 - e.slow : 1);
+      if (e.p > 0.06 && (e.act -= dt) <= 0) act(s, b, e);
       if (e.k === 'boss' && (e.hop -= dt) <= 0) { e.hop = 3.5; e.col = e.col === 0 ? 1 : e.col === COLS - 1 ? COLS - 2 : e.col + (b.rand() < 0.5 ? -1 : 1); }
       e.x += (e.col - e.x) * Math.min(1, dt * 5);
       if (e.p >= 1) { e.dead = true; s.hp -= e.leak; b.ev.push({ k: 'leak', e });
@@ -307,7 +369,7 @@ const Core = (() => {
     return { energy, min: Math.floor(min) };
   }
 
-  return { COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, UPGRADES, PERKS, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
+  return { COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, BOSSES, SHIELD, bossOf, introduces, UPGRADES, PERKS, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
     fillOffers, reroll, same, drop, sell, sellValue, neighbours, boost, damage, earnMult, buyUpgrade, wave, startBattle, step, collectAway, awayHours };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

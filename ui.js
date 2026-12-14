@@ -1,4 +1,5 @@
 'use strict';
+const VERSION = '1.3'; // set by tools/release.js, together with version.json
 const $ = id => document.getElementById(id);
 const cv = $('game'), cx = cv.getContext('2d');
 const TAU = Math.PI * 2, W = 400, INK = '#1B2236', BG = '#DCE4EF', SOFT = '#56607A';
@@ -124,7 +125,17 @@ function enemy(c, k, x, y, r, flash) {
   else if (k === 'tank') { poly(c, x, y, r * 1.25, 4, Math.PI / 4); draw(); }
   else if (k === 'armor') { poly(c, x, y, r * 0.72, 6, 0); draw(); c.lineWidth = r * 0.16; poly(c, x, y, r * 1.12, 6, 0); c.stroke(); }
   else if (k === 'split') { for (const q of [-1, 1]) { poly(c, x + q * r * 0.42, y, r * 0.62, 3, q < 0 ? Math.PI : 0); draw(); } }
-  else { poly(c, x, y, r * 1.5, 8, Math.PI / 8); draw(); c.fillStyle = '#F0503C'; c.beginPath(); c.arc(x, y, r * 0.5, 0, TAU); c.fill(); }
+  else if (k === 'medic') { c.beginPath(); c.arc(x, y, r * 0.88, 0, TAU); draw(); c.fillStyle = '#fff'; c.fillRect(x - r * 0.55, y - r * 0.17, r * 1.1, r * 0.34); c.fillRect(x - r * 0.17, y - r * 0.55, r * 0.34, r * 1.1); }
+  else if (k === 'jammer') { poly(c, x, y, r * 0.95, 5, -Math.PI / 2); draw(); c.fillStyle = '#fff'; c.fillRect(x - r * 0.55, y - r * 0.14, r * 1.1, r * 0.34); }
+  else {
+    // bosses share a body; the red mark shows which one it is
+    poly(c, x, y, r * 1.5, 8, Math.PI / 8); draw(); c.fillStyle = '#F0503C';
+    if (k === 'cleave') { for (const q of [-1, 1]) { c.beginPath(); c.arc(x + q * r * 0.16, y, r * 0.72, q < 0 ? Math.PI / 2 : -Math.PI / 2, q < 0 ? Math.PI * 1.5 : Math.PI / 2); c.fill(); } }
+    else if (k === 'bulwark') { poly(c, x, y, r * 0.78, 6, 0); c.fill(); c.fillStyle = INK; poly(c, x, y, r * 0.4, 6, 0); c.fill(); }
+    else if (k === 'brood') { for (let i = 0; i < 3; i++) { const a = Math.PI / 2 + i * TAU / 3; poly(c, x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.5, r * 0.4, 3, Math.PI / 2); c.fill(); } }
+    else if (k === 'hush') { c.fillRect(x - r * 0.8, y - r * 0.22, r * 1.6, r * 0.44); }
+    else { c.beginPath(); c.arc(x, y, r * 0.5, 0, TAU); c.fill(); }
+  }
 }
 let fontName;
 const font = () => fontName || (fontName = getComputedStyle(document.body).fontFamily);
@@ -134,6 +145,7 @@ function words(t, x, y, size, color = INK, align = 'center', weight = 800) { cx.
 /* ---------- drawing ---------- */
 const outBack = t => { t = clamp(t, 0, 1) - 1; return 1 + 2.4 * t * t * t + 1.4 * t * t; };
 const ease = (a, b, rate, dt) => a + (b - a) * (1 - Math.exp(-rate * dt));
+const lookOf = e => e.boss || e.k;
 const foeX = e => L.bx + e.x * L.p + L.s / 2;
 
 // Draw a piece with rotation, stretch and a white flash.
@@ -194,7 +206,10 @@ function draw() {
   for (let i = 0; i < n; i++) {
     const p = s.board[i]; if (!p || held && held.src.cell === i) continue;
     const v = vis[i], idle = calm || battle ? 0 : Math.sin(real * 2.1 + i * 0.9) * 0.014, sq = clamp(v.q, -0.35, 0.35);
-    pose(v.old || p, v.x, v.y, L.s * 0.31, { sx: v.s * (1 + sq + idle), sy: v.s * (1 - sq + idle), flash: v.f });
+    const off = battle && !battle.over && battle.jam[i] > 0;
+    if (off) cx.globalAlpha = 0.3;
+    pose(v.old || p, v.x + (off && !calm ? Math.sin(real * 46 + i) * 0.8 : 0), v.y, L.s * 0.31, { sx: v.s * (1 + sq + idle), sy: v.s * (1 - sq + idle), flash: v.f });
+    if (off) { cx.globalAlpha = 1; const q = L.s * 0.27; cx.strokeStyle = INK; cx.lineWidth = 5; cx.lineCap = 'round'; cx.beginPath(); cx.moveTo(v.x - q, v.y + q); cx.lineTo(v.x + q, v.y - q); cx.stroke(); cx.lineCap = 'butt'; }
   }
 
   if (battle) drawBattle();
@@ -234,25 +249,26 @@ let seen = { w: -1 };
 function preview(leave) {
   if (seen.w !== s.w) {
     const by = {};
-    for (const e of Core.wave(s.w)) (by[e.col] = by[e.col] || {})[e.k] = (by[e.col][e.k] || 0) + 1;
-    seen = { w: s.w, at: real, cols: Object.entries(by).map(([c, ks]) => [+c, Object.keys(ks).sort((a, b) => (b === 'boss') - (a === 'boss')).map(k => [k, ks[k]])]) };
+    for (const e of Core.wave(s.w)) (by[e.col] = by[e.col] || {})[lookOf(e)] = (by[e.col][lookOf(e)] || 0) + 1;
+    seen = { w: s.w, at: real, cols: Object.entries(by).map(([c, ks]) => [+c, Object.keys(ks).sort((a, b) => (b in Core.BOSSES) - (a in Core.BOSSES)).map(k => [k, ks[k]])]) };
   }
   for (const [c, list] of seen.cols) list.forEach(([k, count], i) => {
     const q = calm ? 1 : outBack((real - seen.at - c * 0.05 - i * 0.07) * 3.6);
     if (q <= 0) return;
     const y = L.top + 22 + i * 32 - (1 - q) * 18 - leave * 20 + (calm ? 0 : Math.sin(real * 2.4 + c + i) * 1.2), x = laneX(c);
     cx.globalAlpha = 1 - leave;
-    enemy(cx, k, x - (k === 'boss' ? 0 : 10), y, (k === 'boss' ? 11 : 10) * q);
-    if (k !== 'boss') words(count, x + 14, y, 15 * q);
+    const big = k in Core.BOSSES;
+    enemy(cx, k, x - (big ? 0 : 10), y, (big ? 13 : 10) * q);
+    if (!big) words(count, x + 14, y, 15 * q);
     cx.globalAlpha = 1;
   });
 }
 
 function drawBattle() {
   for (const b of beams) {
-    cx.globalAlpha = b.t * 0.3; cx.fillStyle = FILL.dia; cx.fillRect(b.x - 11 * b.t, L.top, 22 * b.t, b.y - L.top);
-    cx.globalAlpha = b.t; cx.fillRect(b.x - 4 * b.t, L.top, 8 * b.t, b.y - L.top);
-    cx.fillStyle = '#fff'; cx.fillRect(b.x - 1.5 * b.t, L.top, 3 * b.t, b.y - L.top);
+    cx.globalAlpha = b.t * 0.3; cx.fillStyle = b.c || FILL.dia; const bt = b.top || L.top, w = b.w || 1; cx.fillRect(b.x - 11 * b.t * w, bt, 22 * b.t * w, b.y - bt);
+    cx.globalAlpha = b.t; cx.fillRect(b.x - 4 * b.t * w, bt, 8 * b.t * w, b.y - bt);
+    cx.fillStyle = '#fff'; cx.fillRect(b.x - 1.5 * b.t, bt, 3 * b.t, b.y - bt);
   }
   cx.globalAlpha = 1;
   for (const c of corpses) {
@@ -262,13 +278,19 @@ function drawBattle() {
   cx.globalAlpha = 1;
   for (const e of battle.en) {
     if (e.p <= 0) continue;
-    const boss = e.k === 'boss', x = foeX(e), y = foeY(e.p), r = boss ? 17 : 12, h = e.sq || 0;
+    const boss = e.k === 'boss', x = foeX(e), y = foeY(e.p), r = boss ? (e.half ? 13 : 17) : 12, h = e.sq || 0;
     const born = calm ? 1 : Math.max(0.05, outBack((e.age || 0) * 4)), walk = calm ? 0 : Math.sin(real * (boss ? 5 : 9) * e.spd * 9 + e.col) * 0.05;
     if (e.ice > 0.01) { cx.fillStyle = `rgba(47,123,239,${0.28 * e.ice})`; cx.beginPath(); cx.arc(x, y, r * (1.3 + e.ice * 0.45), 0, TAU); cx.fill(); }
     cx.save(); cx.translate(x, y - h * 4); cx.rotate(clamp((e.col - e.x) * 0.35, -0.35, 0.35)); cx.scale(born * (1 + h * 0.28 - walk), born * (1 - h * 0.22 + walk));
-    enemy(cx, e.k, 0, 0, r, h > 0.45); cx.restore();
+    enemy(cx, lookOf(e), 0, 0, r, h > 0.45); cx.restore();
+    if (e.shield > 0) {
+      // one segment for each hit the shield can still take
+      const gap = TAU / Core.SHIELD, R = r * 2 + (e.guard || 0) * 5;
+      cx.strokeStyle = e.guard > 0.4 ? '#fff' : '#56607A'; cx.lineWidth = 5;
+      for (let i = 0; i < e.shield; i++) { const a = real * 0.8 + i * gap; cx.beginPath(); cx.arc(x, y, R, a, a + gap * 0.68); cx.stroke(); }
+    }
     if (e.hp < e.max && e.k !== 'swarm') {
-      const w = boss ? 50 : 26, by = y - r * 1.75 - 4;
+      const w = boss ? (e.half ? 34 : 50) : 26, by = y - r * (e.shield > 0 ? 2.4 : 1.75) - 4;
       box(x - w / 2, by, w, 4, 2, '#B9C5D6'); box(x - w / 2, by, w * clamp(e.lag, 0, 1), 4, 2, '#F9A99D'); box(x - w / 2, by, w * clamp(e.hp / e.max, 0, 1), 4, 2, '#F0503C');
     }
   }
@@ -352,11 +374,23 @@ function events() {
       if (real - lastShot > 0.07) { lastShot = real; if (v.t === 'tri') tone(520, 0.05, 'triangle', 0.035, 380); else if (v.t === 'circ') tone(170, 0.12, 'sine', 0.07, 90); else tone(880, 0.09, 'sine', 0.025, 1200); }
     } else if (v.k === 'blast') { const bx = L.bx + v.x * L.p + L.s / 2; rings.push({ x: bx, y: foeY(v.p), r: L.p * 1.1, t: 1, c: FILL.circ, w: 8 }); burst(bx, foeY(v.p), FILL.circ, 5); }
     else if (v.k === 'hit') { v.e.sq = 1; if (v.crit) labels.push({ x, y: y - 14, s: 'x3', t: 0.8, c: FILL.tri, z: 20 }); }
+    else if (v.k === 'block') { v.e.guard = 1; burst(x, y - 20, '#56607A', 2); if (real - lastShot > 0.05) { lastShot = real; tone(1300, 0.05, 'square', 0.02, 900); } }
+    else if (v.k === 'unshield') { shards(x, y, 26, 1.3, ['#56607A', '#fff']); rings.push({ x, y, r: 70, t: 1, c: '#56607A', w: 8 }); labels.push({ x: clamp(x, 80, W - 80), y: y < L.top + 80 ? y + 56 : y - 44, s: 'Shield broken', t: 1.2, c: INK, z: 19 }); tone(900, 0.3, 'triangle', 0.12, 200); buzz(25); }
+    else if (v.k === 'shield') { v.e.guard = 1; rings.push({ x, y, r: 60, t: 1, c: '#56607A', w: 8 }); labels.push({ x: clamp(x, 70, W - 70), y: y < L.top + 80 ? y + 56 : y - 44, s: 'Shield up', t: 1.2, c: INK, z: 19 }); tone(300, 0.3, 'triangle', 0.1, 700); }
+    else if (v.k === 'cleave') { shake = 8; shards(x, y, 26, 1.4, [INK, FILL.tri]); beams.push({ x, y: y + 40, top: y - 40, t: 1, c: FILL.tri }); labels.push({ x: clamp(x, 60, W - 60), y: y < L.top + 80 ? y + 56 : y - 44, s: 'Split!', t: 1.2, c: INK, z: 22 }); tone(500, 0.25, 'sawtooth', 0.08, 120); buzz(30); }
+    else if (v.k === 'call') { v.e.sq = 1; rings.push({ x, y, r: L.p * 1.3, t: 1, c: INK, w: 7 }); tone(200, 0.25, 'triangle', 0.1, 420); }
+    else if (v.k === 'heal') { rings.push({ x, y, r: 46, t: 1, c: FILL.sq, w: 6 }); for (const q of v.who) labels.push({ x: foeX(q) + 14, y: foeY(q.p) - 12, s: '+', t: 0.9, c: FILL.sq, z: 24 }); tone(620, 0.12, 'sine', 0.04, 830); }
+    else if (v.k === 'jam') {
+      v.e.sq = 1;
+      for (const i of v.cells) { const a = cellAt(i); kicked(i, 4); beams.push({ x: a.x, y: v.all ? L.by + Core.rowsOf(s) * L.p : a.y, top: y, t: 1, c: INK, w: v.all ? 2.2 : 0.8 }); if (v.all) break; }
+      if (v.all) for (const i of v.cells) kicked(i, 4);
+      if (v.cells.length) { tone(v.all ? 160 : 260, 0.28, 'square', 0.04, 70); if (v.all) buzz(20); }
+    }
     else if (v.k === 'kill') {
       const boss = v.e.k === 'boss';
       streak = real - lastKill < 1.3 ? streak + 1 : 1; lastKill = real;
       streakPop.n = streak; streakPop.t = 1.4; streakPop.b = 1;
-      corpses.push({ k: v.e.k, x, y, r: boss ? 17 : 12, t: 1 });
+      corpses.push({ k: lookOf(v.e), x, y, r: boss ? 17 : 12, t: 1 });
       shards(x, y, boss ? 60 : 5, boss ? 2 : 0.8, boss ? [INK, ...Object.values(FILL)] : [INK]);
       rings.push({ x, y, r: boss ? 170 : 24, t: 1, c: INK, w: boss ? 12 : 4 });
       if (v.gain) fly(x, y, boss ? 14 : v.e.k === 'tank' ? 3 : 1);
@@ -427,7 +461,7 @@ function tick(dt) {
     const go = dt * speed * (slow > 0 && !calm ? 0.25 + 0.75 * (1 - slow) : 1), n = Math.max(1, Math.ceil(go * 60));
     for (let i = 0; i < n && !battle.over; i++) Core.step(s, battle, go / n);
     for (const e of battle.en) {
-      e.age = (e.age || 0) + go; e.sq = ease(e.sq || 0, 0, 13, dt); e.ice = ease(e.ice || 0, e.slowT > 0 ? 1 : 0, 10, dt);
+      e.age = (e.age || 0) + go; e.sq = ease(e.sq || 0, 0, 13, dt); e.guard = ease(e.guard || 0, 0, 12, dt); e.ice = ease(e.ice || 0, e.slowT > 0 ? 1 : 0, 10, dt);
       e.lag = Math.max(e.hp / e.max, ease(e.lag === undefined ? 1 : e.lag, e.hp / e.max, 5, dt));
     }
     events();
@@ -504,8 +538,12 @@ function describe(p, cell) {
   return `<b>${T.name}, level ${p.l}.</b> ${T.text} ${n}`;
 }
 function tip() {
-  if (!battle && s.w === Core.WAVES - 1 && !s.perks.length) return 'Beat this boss to choose a perk that changes how your shapes work.';
-  if (battle || s.w > 2) return '';
+  if (battle) return '';
+  if (s.w % Core.WAVES === Core.WAVES - 1) { const B = Core.BOSSES[Core.bossOf(s.w)]; return `<b>${B.name}.</b> ${B.text}`; }
+  if (s.w > 2) {
+    const k = Core.introduces(s.w)[0];
+    return k ? `<b>New enemy: ${Core.ENEMIES[k].name}.</b> ${Core.ENEMIES[k].text}` : '';
+  }
   const on = s.board.filter(Boolean);
   if (!on.length) return 'Drag a shape from below onto the board. Shapes in a column defend that column.';
   if (!s.merges && s.energy >= 10) return 'Drop a shape onto a matching one to merge them into a stronger shape.';
@@ -523,6 +561,7 @@ function refresh() {
   $('fightBtn').textContent = battle ? (speed === 1 ? 'Speed up' : 'Normal speed') : Core.perksOwed(s) ? 'Choose perk' : at === Core.WAVES - 1 ? 'Fight boss' : 'Fight';
   $('rerollBtn').disabled = !!battle || s.energy < Core.rerollCost(s);
   $('rerollCost').textContent = Core.rerollCost(s) ? `${fmt(Core.rerollCost(s))} energy` : 'Free';
+  if (!battle) $('updateBtn').hidden = !newer; // never appears in the middle of a fight
   $('upBtn').disabled = !!battle;
   $('upDot').hidden = !!battle || !Object.entries(Core.UPGRADES).some(([k, u]) => s.up[k] < u.max && s.shards >= u.cost(s.up[k]));
   const p = picked && pieceOf(picked), t = p ? describe(p, picked.cell) : tip();
@@ -535,7 +574,7 @@ function fight() {
   if (Core.perksOwed(s)) return choosePerk();
   if (!s.board.some(p => p && Core.TYPES[p.t].dmg)) return toast('Put at least one attacking shape on the board first');
   store(); picked = drag = null; battle = Core.startBattle(s); streak = 0;
-  say(s.w % Core.WAVES === Core.WAVES - 1 ? 'Boss wave' : `Wave ${s.w % Core.WAVES + 1}`, '', INK, 0.85);
+  say(s.w % Core.WAVES === Core.WAVES - 1 ? Core.BOSSES[Core.bossOf(s.w)].name : `Wave ${s.w % Core.WAVES + 1}`, '', INK, 0.85);
   tone(260, 0.15, 'triangle', 0.12, 390); refresh();
 }
 function endBattle() {
@@ -616,7 +655,7 @@ function show(html) {
   const y = $('modal').hidden ? 0 : $('card').scrollTop;
   $('card').innerHTML = html; $('modal').hidden = false; $('card').scrollTop = y;
   for (const c of $('card').querySelectorAll('canvas[data-shape]')) { c.width = c.height = 144; piece(c.getContext('2d'), { t: c.dataset.shape, l: 1 }, 72, 72, 46, false); }
-  for (const c of $('card').querySelectorAll('canvas[data-foe]')) { c.width = c.height = 144; enemy(c.getContext('2d'), c.dataset.foe, 72, 72, 38); }
+  for (const c of $('card').querySelectorAll('canvas[data-foe]')) { c.width = c.height = 144; enemy(c.getContext('2d'), c.dataset.foe, 72, 72, c.dataset.foe in Core.BOSSES ? 42 : 38); }
   for (const c of $('card').querySelectorAll('canvas[data-icon]')) { c.width = c.height = 200; const g = c.getContext('2d'); g.scale(2, 2); ICONS[c.dataset.icon](g); }
   $('card').focus({ preventScroll: true });
 }
@@ -628,19 +667,22 @@ function upgrades() {
   }).join('')}</div><div class="stack"><button data-do="close">Done</button></div>`);
 }
 function menu() {
-  show(`<h2>Facet</h2><p>Furthest: sector ${Core.sectorOf(s.top)}, wave ${s.top % Core.WAVES + 1}. Progress saves by itself on this device.</p>
+  show(`<h2>Facet</h2><p>Furthest: sector ${Core.sectorOf(s.top)}, wave ${s.top % Core.WAVES + 1}. Progress saves by itself on this device. Version ${VERSION}.</p>
     <div class="stack"><button class="primary" data-do="close">${battle ? 'Resume' : 'Play'}</button><button data-do="perkList">Your perks</button><button data-do="guide">Shapes and enemies</button>
     <button data-do="sound">Sound: ${s.sound ? 'on' : 'off'}</button>${canInstall() ? '<button data-do="install">Install app</button>' : ''}
+    ${newer ? '<button data-do="update">Update to the new version</button>' : '<button data-do="check">Check for updates</button>'}
     <button data-do="wipe">Start over</button></div>`);
 }
 function guide() {
-  const open = Core.unlocked(s), foes = { basic: 'No tricks.', swarm: 'Small and fast, in threes. Circles and diamonds clear them.', tank: 'Slow with lots of health.', armor: 'Plating blocks part of every hit. Use a few high-level shapes.', split: 'Breaks into two darts, one column to each side.', boss: 'Switches columns as it comes. One breach ends the wave.' };
+  const open = Core.unlocked(s), entry = ([k, E]) => `<div class="guide"><canvas data-foe="${k}"></canvas><div><b>${E.name}.</b> ${E.text}</div></div>`;
   show(`<h2>Your shapes</h2>${Object.entries(Core.TYPES).map(([k, T]) => `<div class="guide"><canvas data-shape="${k}"></canvas><div><b>${T.name}.</b> ${open.includes(k) ? T.text : `Unlocks in sector ${T.sector}.`}</div></div>`).join('')}
-    <h2 style="margin-top:24px">Enemies</h2>${Object.entries(foes).map(([k, t]) => `<div class="guide"><canvas data-foe="${k}"></canvas><div><b>${Core.ENEMIES[k].name}.</b> ${t}</div></div>`).join('')}
+    <h2 style="margin-top:24px">Enemies</h2>${Object.entries(Core.ENEMIES).filter(([k]) => k !== 'boss').map(entry).join('')}
+    <h2 style="margin-top:24px">Bosses</h2><p>One at the end of each sector, taking turns. They switch columns as they come, and one breach ends the wave.</p>${Object.entries(Core.BOSSES).map(entry).join('')}
     <div class="stack"><button data-do="close">Done</button></div>`);
 }
 const DO = {
-  close, upgrades, guide, choosePerk, perkList,
+  close, upgrades, guide, choosePerk, perkList, update,
+  async check() { const r = await checkUpdate(); if (r === null) toast("Couldn't check. Are you online?"); else if (r) menu(); else toast('You have the latest version'); },
   sound() { s.sound = !s.sound; wake(); store(); menu(); },
   wipe() { show('<h2>Start over?</h2><p>This erases your board, shards, upgrades and perks for good.</p><div class="stack"><button class="primary" data-do="close">Keep my progress</button><button data-do="wipeYes">Erase everything</button></div>'); },
   wipeYes() { const on = s.sound; battle = picked = drag = banner = null; timers = []; ghosts = []; vis.forEach((_, i) => { vis[i] = rest(); }); cards.length = 0; s = Core.newGame(); s.sound = on; store(); layout(); close(); },
@@ -698,13 +740,41 @@ $('upBtn').onclick = () => { picked = null; upgrades(); };
 $('menuBtn').onclick = menu;
 $('rerollBtn').onclick = () => { wake(); picked = null; if (Core.reroll(s)) { cards.fresh = true; tone(300, 0.1, 'triangle', 0.1, 450); store(); refresh(); } };
 
+/* ---------- updates ---------- */
+let newer = false, checked = 0;
+// true: a newer version is out, false: up to date, null: could not check
+async function checkUpdate() {
+  checked = Date.now();
+  try {
+    const r = await fetch('version.json', { cache: 'no-store' });
+    if (!r.ok) return null;
+    newer = (await r.json()).version !== VERSION;
+  } catch { return null; }
+  refresh();
+  return newer;
+}
+async function update() {
+  if (battle) return toast('Finish this wave first, then update');
+  const b = $('updateBtn'), label = b.innerHTML;
+  store(); b.disabled = true; b.textContent = 'Updating…';
+  try {
+    // Fetch everything fresh before restarting, so a dropped connection can't leave half an update.
+    const latest = (await (await fetch('version.json', { cache: 'no-store' })).json()).version;
+    const all = await Promise.all(['./', 'style.css', 'core.js', 'ui.js', 'manifest.webmanifest'].map(f => fetch(f, { cache: 'reload', signal: AbortSignal.timeout(20000) })));
+    // The offline copy can answer these too, so make sure this really is the new version.
+    if (all.some(r => !r.ok) || !(await all[3].text()).includes(`VERSION = '${latest}'`)) throw Error('incomplete');
+    location.reload();
+  } catch { b.disabled = false; b.innerHTML = label; toast("Couldn't update. Check your connection and try again."); }
+}
+$('updateBtn').onclick = update;
+
 /* ---------- away earnings, install, offline ---------- */
 function welcome() {
   if (battle) return;
   const got = Core.collectAway(s); store(); refresh();
   if (got && $('modal').hidden) show(`<h2>Welcome back</h2><p>Your base gathered ${fmt(got.energy)} energy while you were away. It stores up to ${Core.awayHours(s)} hours' worth.</p><div class="stack"><button class="primary" data-do="close">Continue</button></div>`);
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) { store(); if (battle && $('modal').hidden) menu(); } else welcome(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { store(); if (battle && $('modal').hidden) menu(); } else { welcome(); if (Date.now() - checked > 60000) checkUpdate(); } });
 let installEvt;
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
@@ -719,6 +789,10 @@ load(); layout(); money = s.energy; cards.fresh = true; welcome();
 if (Core.perksOwed(s) && $('modal').hidden) choosePerk();
 new ResizeObserver(layout).observe($('bottom'));
 new ResizeObserver(layout).observe($('stage'));
+new ResizeObserver(layout).observe($('top'));
+checkUpdate();
+addEventListener('online', () => checkUpdate());
+setInterval(() => { if (!document.hidden) checkUpdate(); }, 30 * 60000);
 let last = 0;
 function frame(t) { const dt = Math.min(0.05, (t - last) / 1000 || 0); last = t; tick(dt); draw(); requestAnimationFrame(frame); }
 requestAnimationFrame(frame);
