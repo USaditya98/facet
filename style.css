@@ -4,7 +4,7 @@
 html,body{height:100%;overflow:hidden;overscroll-behavior:none}
 body{background:#CBD5E3;color:var(--ink);display:grid;place-items:center;user-select:none;-webkit-user-select:none;
   font-family:"Avenir Next",Avenir,"Segoe UI Variable Display","Segoe UI",Roboto,system-ui,sans-serif;font-weight:600}
-#stage{position:relative;width:min(100vw,56vh);width:min(100vw,56dvh);height:100vh;height:100dvh;overflow:hidden;background:var(--bg)}
+#stage{position:relative;width:min(100vw,64vh);width:min(100vw,64dvh);height:100vh;height:100dvh;overflow:hidden;background:var(--bg)}
 @media (max-aspect-ratio:2/3){#stage{width:100vw}}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 header{position:absolute;inset:0 0 auto;display:grid;grid-template-columns:auto 1fr auto 44px;gap:12px;align-items:center;
@@ -31,6 +31,15 @@ button.primary{background:var(--go);color:#fff;font-size:20px;font-weight:800}
 footer{position:absolute;inset:auto 0 0;display:grid;grid-template-columns:1fr 1.35fr 1fr;gap:8px;padding:6px 12px calc(env(safe-area-inset-bottom) + 12px)}
 footer button{min-height:56px}
 #upDot{animation:beat 1.6s ease-in-out infinite;position:absolute;top:-3px;right:-3px;width:14px;height:14px;border-radius:50%;background:#F0503C;border:2px solid var(--bg)}
+#leaveBtn{display:none}
+.ch #leaveBtn{display:block}
+.ch #upBtn,.ch #rerollBtn,.ch .stat{display:none}
+.ch footer{grid-template-columns:1fr 2.4fr}
+.ch .where{grid-column:1/4;text-align:left}
+.ch #pips{justify-content:flex-start}
+.card canvas.mini{position:static;display:block;width:100%;max-width:290px;height:auto;margin:14px auto 0}
+.card p.link{word-break:break-all;user-select:all;-webkit-user-select:all}
+.card p b{color:var(--ink)}
 #info{position:absolute;left:50%;transform:translate(-50%,-100%);width:calc(100% - 36px);max-width:350px;background:var(--ink);color:#fff;border-radius:14px;padding:10px 14px;font-size:15px;line-height:1.35;pointer-events:none;opacity:0;transition:opacity .15s}
 #info.on{opacity:1}
 #info b{font-weight:800}

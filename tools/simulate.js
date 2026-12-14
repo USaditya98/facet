@@ -19,7 +19,7 @@ function shop(s, rand, planner) {
       if (C.cost(o.l) > s.energy) return;
       const twin = s.board.findIndex(p => C.same(p, o)), free = s.board.findIndex((p, k) => !p && k < n);
       let v = o.t === 'tri' ? 5 : o.t === 'circ' ? 5 : 4;
-      if (planner && !ATT.has(o.t) && count(o.t) >= (o.t === 'sq' ? 1 : 2)) v = 0.5;
+      if (planner && !ATT.has(o.t) && count(o.t) >= (o.t === 'sq' ? Math.ceil(n / 12) : Math.ceil(n / 6))) v = 0.5;
       if (twin >= 0) v += 5;
       const cell = twin >= 0 ? twin : free;
       if (cell >= 0 && (!best || v > best.v)) best = { v, i, cell };
@@ -36,14 +36,14 @@ function shop(s, rand, planner) {
   }
 }
 function arrange(s) {
-  const n = C.rowsOf(s) * C.COLS, load = [1, 1, 1, 1, 1];
-  for (const e of C.wave(s.w)) { const h = e.hp || C.ENEMIES[e.k].hp; load[e.col] += h; if (e.k === 'boss') { load[1] += h * .6; load[3] += h * .6; } }
-  const ps = s.board.filter(Boolean).sort((a, b) => b.l - a.l), got = [0, 0, 0, 0, 0], room = Array(5).fill(C.rowsOf(s));
+  const n = C.rowsOf(s) * C.COLS, N = C.COLS, load = Array(N).fill(1);
+  for (const e of C.wave(s.w)) { const h = e.hp || C.ENEMIES[e.k].hp; load[e.col] += h; if (e.k === 'boss') { load[e.col - 1] += h * .6; load[e.col + 1] += h * .6; } }
+  const ps = s.board.filter(Boolean).sort((a, b) => b.l - a.l), got = Array(N).fill(0), room = Array(N).fill(C.rowsOf(s));
   s.board.fill(null);
-  const put = (p, c) => { for (let r = 0; r < C.rowsOf(s); r++) if (!s.board[r * 5 + c]) { s.board[r * 5 + c] = p; room[c]--; return; } };
+  const put = (p, c) => { for (let r = 0; r < C.rowsOf(s); r++) if (!s.board[r * N + c]) { s.board[r * N + c] = p; room[c]--; return; } };
   for (const p of ps.filter(p => ATT.has(p.t))) {
     let b = -1, bv = -1;
-    for (let c = 0; c < 5; c++) if (room[c]) { const v = p.t === 'circ' ? (load[c] + .7 * ((load[c - 1] || 0) + (load[c + 1] || 0))) / (1 + got[c]) : load[c] / (1 + got[c]) * 1.5; if (v > bv) { bv = v; b = c; } }
+    for (let c = 0; c < N; c++) if (room[c]) { const v = p.t === 'circ' ? (load[c] + .7 * ((load[c - 1] || 0) + (load[c + 1] || 0))) / (1 + got[c]) : load[c] / (1 + got[c]) * 1.5; if (v > bv) { bv = v; b = c; } }
     put(p, b); got[b] += 2 ** (p.l - ps[0].l) * 3;
   }
   for (const p of ps.filter(p => !ATT.has(p.t))) {
@@ -52,8 +52,10 @@ function arrange(s) {
     s.board[b] = p;
   }
 }
+// forms: undefined = random, 'a' or 'b' = always that one, '' = never evolve
+const grow = (s, rand, forms) => s.board.forEach((p, i) => { if (forms !== '' && C.canEvolve(p)) C.evolve(s, i, forms || (rand() < 0.5 ? 'a' : 'b')); });
 // only: undefined = random perks, [] = none, ['twin'] = just that one
-function play(planner, seed, limit, only, goal = 80) {
+function play(planner, seed, limit, only, goal = 80, forms) {
   const rand = C.mulberry(seed), s = C.newGame(), fights = [], losses = [];
   let secs = 0, n = 0;
   if (only) s.perks = [...only];
@@ -61,6 +63,7 @@ function play(planner, seed, limit, only, goal = 80) {
     for (const k of ['rows', 'cards', 'power', 'bounty', 'crit', 'core']) while (C.buyUpgrade(s, k, rand)) ;
     if (!only) while (C.perksOwed(s)) { const q = C.perkChoices(s); C.takePerk(s, q[Math.floor(rand() * q.length)]); }
     shop(s, rand, planner);
+    grow(s, rand, forms);
     if (planner) arrange(s);
     const sec = C.sectorOf(s.top) - 1, b = C.startBattle(s, rand);
     while (!b.over) { C.step(s, b, 1 / 30); b.ev.length = 0; if (b.t > 300) throw Error('battle never ends at wave ' + s.w); }

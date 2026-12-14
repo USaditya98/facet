@@ -1,7 +1,8 @@
 'use strict';
 /* Game rules only: no drawing, no DOM. Shared by the app and tools/simulate.js. */
 const Core = (() => {
-  const COLS = 5, MAX_ROWS = 4, WAVES = 8, MAX_LEVEL = 40;
+  const VERSION = '1.5'; // set by tools/release.js; must match ui.js
+  const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 40, EVOLVE = 10;
 
   const TYPES = {
     tri: { name: 'Triangle', sector: 1, dmg: 10, rate: 1.6, text: 'Fast shots at the nearest enemy in its column.' },
@@ -9,6 +10,14 @@ const Core = (() => {
     sq: { name: 'Square', sector: 2, text: 'Does not fight. Raises the energy you earn from enemies.' },
     dia: { name: 'Diamond', sector: 3, dmg: 6, rate: 1, text: 'A beam that hits and slows everything in its column.' },
     hex: { name: 'Hexagon', sector: 4, text: 'Does not fight. Strengthens the shapes directly beside it.' },
+  };
+  // From level 10, each shape can take one of two forms.
+  const FORMS = {
+    tri: { a: { name: 'Sniper', text: 'Shots hit three times as hard and ignore plating, but it fires less often.' }, b: { name: 'Repeater', text: 'Fires twice as fast with lighter shots. Great against shields and darts.' } },
+    circ: { a: { name: 'Mortar', text: 'Reaches two columns to each side, with a bigger blast.' }, b: { name: 'Ember', text: 'Blasts set enemies on fire, so they keep burning for two seconds.' } },
+    sq: { a: { name: 'Vault', text: 'Earns 75% more extra energy.' }, b: { name: 'Mason', text: 'Also repairs the wall by 4 each time you clear a wave.' } },
+    dia: { a: { name: 'Glacier', text: 'Hits 40% harder and slows enemies far more.' }, b: { name: 'Prism', text: 'The beam also hits the columns on each side at half strength.' } },
+    hex: { a: { name: 'Booster', text: 'Strengthens the shapes beside it 80% more.' }, b: { name: 'Relay', text: 'Also strengthens the shapes diagonal to it.' } },
   };
   const ENEMIES = {
     basic: { name: 'Drone', hp: 1, spd: 1, cost: 1, leak: 1, from: 0, text: 'No tricks.' },
@@ -32,7 +41,7 @@ const Core = (() => {
     power: { name: 'Sharper edges', max: 60, cost: l => Math.ceil(3 * 1.35 ** l), text: l => `All damage +${l * 12}%` },
     bounty: { name: 'Salvage', max: 60, cost: l => Math.ceil(3 * 1.4 ** l), text: l => `Energy earned +${l * 10}%` },
     core: { name: 'Thicker wall', max: 10, cost: l => Math.ceil(2 * 1.5 ** l), text: l => `Wall strength ${10 + l * 3}` },
-    rows: { name: 'More ground', max: 2, cost: l => [8, 45][l], text: l => `Board has ${2 + l} rows` },
+    rows: { name: 'More ground', max: 2, cost: l => [10, 45][l], text: l => `Board has ${3 + l} rows` },
     cards: { name: 'Wider choice', max: 1, cost: () => 15, text: l => `${3 + l} shapes on offer` },
     crit: { name: 'Lucky strike', max: 10, cost: l => Math.ceil(4 * 1.5 ** l), text: l => `${l * 3}% chance of triple damage` },
     night: { name: 'Night shift', max: 5, cost: l => Math.ceil(3 * 1.6 ** l), text: l => `Energy builds up for ${4 + l * 2} hours while away` },
@@ -46,7 +55,7 @@ const Core = (() => {
     refund: { name: 'Front-line forge', text: 'Merging in the front row pays back a quarter of the shape\'s cost.' },
     finisher: { name: 'Finisher', text: 'Enemies below 20% health are destroyed at once. Bosses are immune.' },
     lone: { name: 'Lone wolf', text: 'A shape with nothing beside it, above it or below it deals 60% more damage.' },
-    flanks: { name: 'Strong flanks', text: 'Shapes in the two outer columns deal 40% more damage.' },
+    flanks: { name: 'Strong flanks', text: 'Shapes in the two outer columns deal 50% more damage.' },
     spikes: { name: 'Spiked wall', text: 'When an enemy hits the wall, everything else in that column is badly hurt.' },
     mender: { name: 'Night masons', text: 'Clearing a wave repairs the wall by 3.' },
     hunter: { name: 'Boss hunter', text: 'Bosses take 75% more damage.' },
@@ -64,21 +73,30 @@ const Core = (() => {
 
   /* ---------- numbers ---------- */
   const sectorOf = w => Math.floor(w / WAVES) + 1;
-  const hpBase = w => 30 * 1.23 ** w;
+  const hpBase = w => 30 * 1.245 ** w;
   const waveReward = w => 24 * 1.13 ** w;
   const power = l => 2.15 ** (l - 1);
   const cost = l => 10 * 2 ** (l - 1);
-  const rowsOf = s => 2 + s.up.rows;
+  const rowsOf = s => { if (s.v !== 2) throw Error('This save needs upgradeSave first'); return 3 + s.up.rows; };
   const maxHp = s => 10 + s.up.core * 3;
-  const ampOf = l => 0.2 + 0.06 * l;
-  const earnOf = l => 0.08 * l;
+  const ampOf = p => (0.2 + 0.06 * p.l) * (p.f === 'a' ? 1.8 : 1);
+  const earnOf = p => 0.08 * p.l * (p.f === 'a' ? 1.75 : 1);
 
   function newGame() {
     const s = {
-      v: 1, w: 0, top: 0, hp: 10, energy: 45, shards: 0, board: Array(COLS * MAX_ROWS).fill(null),
+      v: 2, w: 0, top: 0, hp: 10, energy: 45, shards: 0, board: Array(COLS * MAX_ROWS).fill(null),
       up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, merges: 0, sound: true, seen: Date.now(),
     };
     s.offers = [{ t: 'tri', l: 1 }, { t: 'tri', l: 1 }, { t: 'circ', l: 1 }];
+    return s;
+  }
+
+  // Version 1 had five columns. Shapes keep their row and column; the new column starts empty on the right.
+  function upgradeSave(old) {
+    if (!old || !Array.isArray(old.board) || (old.v !== 1 && old.v !== 2)) return null;
+    const fresh = newGame(), s = { ...fresh, ...old, v: 2, up: { ...fresh.up, ...old.up }, board: fresh.board };
+    const wide = old.v === 1 ? 5 : COLS;
+    old.board.forEach((p, i) => { if (p) s.board[Math.floor(i / wide) * COLS + i % wide] = p; });
     return s;
   }
 
@@ -86,7 +104,7 @@ const Core = (() => {
   const has = (s, k) => s.perks.includes(k);
   const perkPool = s => Object.keys(PERKS).filter(k => !has(s, k) && (PERKS[k].sector || 1) <= sectorOf(s.top));
   // Worked out from progress, so bases that beat bosses before perks existed get their picks too.
-  const perksOwed = s => Math.min(perkPool(s).length, Math.max(0, Math.floor(s.top / WAVES) - s.perks.length));
+  const perksOwed = s => s.ch ? 0 : Math.min(perkPool(s).length, Math.max(0, Math.floor(s.top / WAVES) - s.perks.length));
   // The same three stay on offer until one is taken, even after reopening the app.
   function perkChoices(s) {
     const r = mulberry(s.seed + s.perks.length * 101), pool = perkPool(s);
@@ -108,14 +126,19 @@ const Core = (() => {
     for (const t of unlocked(s)) for (let i = 0; i < ({ tri: 4, circ: 3, dia: 3, sq: 2, hex: 2 })[t]; i++) bag.push(t);
     return { t: bag[Math.floor(rand() * bag.length)], l: offerLevel(s) };
   }
-  function fillOffers(s, rand) { while (s.offers.length < 3 + s.up.cards) s.offers.push(offer(s, rand)); }
+  function fillOffers(s, rand) { while (!s.ch && s.offers.length < 3 + s.up.cards) s.offers.push(offer(s, rand)); }
   function reroll(s, rand, free) {
+    if (s.ch) return false;
     if (!free) { if (s.energy < rerollCost(s)) return false; s.energy -= rerollCost(s); s.rolled = true; }
     s.offers = []; fillOffers(s, rand); return true;
   }
 
   /* ---------- board ---------- */
   const same = (a, b) => a && b && a.t === b.t && a.l === b.l && a.l < MAX_LEVEL;
+  // Merging keeps a form. If the two differ, the shape you drop onto wins.
+  const merged = (there, p) => { const f = there.f || p.f; return f ? { t: p.t, l: p.l + 1, f } : { t: p.t, l: p.l + 1 }; };
+  const canEvolve = p => !!p && p.l >= EVOLVE && !p.f;
+  function evolve(s, cell, f) { const p = s.board[cell]; if (!canEvolve(p) || !FORMS[p.t][f]) return false; p.f = f; return true; }
   const refundOf = (s, cell, l) => has(s, 'refund') && cell < COLS ? cost(l) * 0.25 : 0;
   // src is {offer:i} or {cell:i}. Returns 'place' | 'merge' | 'swap' | 'poor' | 'full' | null
   function drop(s, src, cell, rand) {
@@ -127,7 +150,7 @@ const Core = (() => {
       if (s.energy < cost(o.l)) return 'poor';
       if (there && !same(there, o)) return 'full';
       s.energy -= cost(o.l);
-      s.board[cell] = { t: o.t, l: there ? o.l + 1 : o.l };
+      s.board[cell] = there ? merged(there, o) : { t: o.t, l: o.l };
       if (there) { s.merges++; s.energy += refundOf(s, cell, o.l); }
       s.offers[src.offer] = offer(s, rand);
       return there ? 'merge' : 'place';
@@ -135,7 +158,7 @@ const Core = (() => {
     if (src.cell === cell) return null;
     const p = s.board[src.cell];
     if (!p) return null;
-    if (same(p, there)) { s.board[cell] = { t: p.t, l: p.l + 1 }; s.board[src.cell] = null; s.merges++; s.energy += refundOf(s, cell, p.l); return 'merge'; }
+    if (same(p, there)) { s.board[cell] = merged(there, p); s.board[src.cell] = null; s.merges++; s.energy += refundOf(s, cell, p.l); return 'merge'; }
     s.board[cell] = p; s.board[src.cell] = there;
     return there ? 'swap' : 'place';
   }
@@ -150,23 +173,32 @@ const Core = (() => {
     if (i < COLS * (MAX_ROWS - 1)) out.push(i + COLS);
     return out;
   }
+  function diagonals(i) {
+    const c = i % COLS, r = Math.floor(i / COLS), out = [];
+    for (const [x, y] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) if (c + x >= 0 && c + x < COLS && r + y >= 0 && r + y < MAX_ROWS) out.push((r + y) * COLS + c + x);
+    return out;
+  }
+  // Every cell that the support shape in cell i strengthens.
+  const supports = (s, i) => { const p = s.board[i]; return !p ? [] : p.t === 'hex' ? (p.f === 'b' ? [...neighbours(i), ...diagonals(i)] : neighbours(i)) : p.t === 'sq' && has(s, 'golden') ? neighbours(i) : []; };
   function boost(s, i) {
     let b = 1, alone = true;
     for (const j of neighbours(i)) {
       const p = s.board[j]; if (!p) continue;
       alone = false;
-      if (p.t === 'hex') b += ampOf(p.l);
+      if (p.t === 'hex') b += ampOf(p);
       else if (p.t === 'sq' && has(s, 'golden')) b += 0.35;
     }
+    for (const j of diagonals(i)) { const p = s.board[j]; if (p && p.t === 'hex' && p.f === 'b') b += ampOf(p); }
     if (alone && has(s, 'lone')) b += 0.6;
-    if (has(s, 'flanks') && (i % COLS === 0 || i % COLS === COLS - 1)) b += 0.4;
+    if (has(s, 'flanks') && (i % COLS === 0 || i % COLS === COLS - 1)) b += 0.5;
     if (has(s, 'spectrum') && Object.keys(TYPES).every(t => s.board.some(p => p && p.t === t))) b *= 1.25;
     return b;
   }
-  const damage = (s, i) => { const p = s.board[i]; return TYPES[p.t].dmg ? TYPES[p.t].dmg * power(p.l) * boost(s, i) * (1 + s.up.power * 0.12) : 0; };
-  const rateOf = (s, t) => TYPES[t].rate * (t === 'tri' && has(s, 'twin') ? 0.9 : 1);
-  const slowOf = l => Math.min(0.7, 0.32 + 0.03 * l);
-  const earnMult = s => (1 + s.up.bounty * 0.1) * (1 + s.board.reduce((a, p) => a + (p && p.t === 'sq' ? earnOf(p.l) : 0), 0));
+  const HIT = { tria: 3, trib: 0.62, diaa: 1.4 }, RATE = { tria: 0.42, trib: 2 };
+  const damage = (s, i) => { const p = s.board[i]; return TYPES[p.t].dmg ? TYPES[p.t].dmg * power(p.l) * (HIT[p.t + p.f] || 1) * boost(s, i) * (1 + s.up.power * 0.12) : 0; };
+  const rateOf = (s, p) => TYPES[p.t].rate * (RATE[p.t + p.f] || 1) * (p.t === 'tri' && has(s, 'twin') ? 0.9 : 1);
+  const slowOf = p => p.f === 'a' ? Math.min(0.82, 0.5 + 0.03 * p.l) : Math.min(0.7, 0.32 + 0.03 * p.l);
+  const earnMult = s => (1 + s.up.bounty * 0.1) * (1 + s.board.reduce((a, p) => a + (p && p.t === 'sq' ? earnOf(p) : 0), 0));
 
   function buyUpgrade(s, k, rand) {
     const u = UPGRADES[k], l = s.up[k];
@@ -181,7 +213,7 @@ const Core = (() => {
   function wave(w) {
     const r = mulberry(w * 7919 + 17), boss = w % WAVES === WAVES - 1;
     const list = [];
-    let budget = (6 + Math.min(14, w * 0.4)) * (boss ? 0.5 : 1);
+    let budget = (6.5 + Math.min(16, w * 0.45)) * (boss ? 0.5 : 1);
     const total = budget * (boss ? 2 : 1);
     const pool = Object.keys(ENEMIES).filter(k => ENEMIES[k].from <= w);
     // A wave favours one or two enemy kinds and, often, only some columns.
@@ -189,9 +221,9 @@ const Core = (() => {
     // Medics only make sense with someone to heal.
     if (kinds[0] === 'medic') kinds.reverse();
     if (kinds[0] === 'medic') kinds[0] = 'tank';
-    let cols = [0, 1, 2, 3, 4];
+    let cols = Array.from({ length: COLS }, (_, i) => i);
     const shape = r();
-    if (w > 1 && shape < 0.65) { cols.sort(() => r() - 0.5); cols = cols.slice(0, shape < 0.3 ? 2 : 3); }
+    if (w > 1 && shape < 0.65) { cols.sort(() => r() - 0.5); cols = cols.slice(0, shape < 0.25 ? 2 : shape < 0.48 ? 3 : 4); }
     const span = 9 + Math.min(5, w * 0.1);
     while (budget > 0.2) {
       const k = kinds[r() < 0.6 ? 0 : 1], col = cols[Math.floor(r() * cols.length)];
@@ -199,7 +231,7 @@ const Core = (() => {
       for (let i = 0; i < n; i++) list.push({ k, col, at: at + i * 0.35 });
       budget -= ENEMIES[k].cost * n;
     }
-    if (boss) list.push({ k: 'boss', boss: bossOf(w), col: 2, at: 2, hp: total * 0.55 * BOSSES[bossOf(w)].hp });
+    if (boss) list.push({ k: 'boss', boss: bossOf(w), col: 2 + sectorOf(w) % 2, at: 2, hp: total * 0.55 * BOSSES[bossOf(w)].hp });
     list.sort((a, b) => a.at - b.at);
     return list;
   }
@@ -218,20 +250,20 @@ const Core = (() => {
   function startBattle(s, rand = Math.random) {
     const spawn = wave(s.w), base = hpBase(s.w);
     const sum = spawn.reduce((a, e) => a + (e.hp || ENEMIES[e.k].hp), 0);
-    return { w: s.w, t: 0, spawn, next: 0, en: [], shots: [], cool: s.board.map(() => rand() * 0.4), jam: s.board.map(() => 0), base, per: waveReward(s.w) * earnMult(s) / sum, earned: 0, killed: 0, ev: [], over: null, rand };
+    return { w: s.w, t: 0, spawn, next: 0, en: [], shots: [], cool: s.board.map(() => rand() * 0.4), jam: s.board.map(() => 0), base, per: waveReward(s.w) * earnMult(s) / sum, total: waveReward(s.w) * earnMult(s), earned: 0, killed: 0, ev: [], over: null, rand };
   }
 
-  function hurt(s, b, e, d, quiet) {
+  function hurt(s, b, e, d, quiet, o = {}) {
     if (e.dead) return;
     if (e.shield > 0) { e.shield--; b.ev.push({ k: e.shield ? 'block' : 'unshield', e }); return; }
     const crit = b.rand() < s.up.crit * 0.03;
     if (crit) d *= 3;
     if (e.slowT > 0 && has(s, 'chill')) d *= 1.25;
     if (e.k === 'boss' && has(s, 'hunter')) d *= 1.75;
-    if (e.armor) d = Math.max(d * 0.2, d - e.armor);
+    if (e.armor && !o.pierce) d = Math.max(d * 0.2, d - e.armor);
     e.hp -= d; e.flash = 0.1;
     if (e.k !== 'boss' && e.hp < e.max * 0.2 && has(s, 'finisher')) e.hp = 0;
-    b.ev.push({ k: 'hit', e, crit, quiet });
+    b.ev.push({ k: 'hit', e, crit, quiet, burn: o.burn });
     if (e.hp > 0) {
       if (e.boss && !e.turned && e.hp <= e.max / 2) {
         e.turned = true;
@@ -258,7 +290,7 @@ const Core = (() => {
     const E = ENEMIES[q.k], hp = (q.hp || E.hp) * b.base;
     return { k: q.k, col: q.col, x: x === undefined ? q.col : x, p, hp, max: hp, spd: E.spd / 9, leak: Math.round(E.leak * (1 + (sectorOf(b.w) - 1) * 0.3)), armor: E.armor ? b.base * 0.14 : 0,
       worth: worth === undefined ? (q.hp || E.hp) : worth, slow: 0, slowT: 0, flash: 0, dead: false, hop: 3.5,
-      boss: q.boss, act: q.k === 'medic' ? 0.8 : 2.5, shield: q.boss === 'bulwark' ? SHIELD : 0, turned: false };
+      boss: q.boss, act: q.k === 'medic' ? 0.8 : 2.5, shield: q.boss === 'bulwark' ? SHIELD : 0, turned: false, burn: 0, burnT: 0, tick: 0 };
   }
   // Special moves. "act" counts down to the next one.
   function act(s, b, e) {
@@ -294,34 +326,39 @@ const Core = (() => {
       if (!p || !TYPES[p.t].rate) continue;
       b.cool[i] -= dt;
       if (b.cool[i] > 0) continue;
-      const c = i % COLS, e = front(b, p.t === 'circ' ? q => Math.abs(q.col - c) <= 1 : q => q.col === c);
+      const c = i % COLS, e = front(b, p.t === 'circ' ? q => Math.abs(q.col - c) <= (p.f === 'a' ? 2 : 1) : p.f === 'b' && p.t === 'dia' ? q => Math.abs(q.col - c) <= 1 : q => q.col === c);
       if (!e) { b.cool[i] = 0; continue; }
-      b.cool[i] += 1 / rateOf(s, p.t);
+      b.cool[i] += 1 / rateOf(s, p);
       const d = damage(s, i);
-      b.ev.push({ k: 'fire', i, t: p.t, e });
-      if (p.t === 'dia') for (const q of b.en.slice()) { if (q.col === c && !q.dead && q.p > 0.02) { if (!q.shield) q.slow = Math.max(q.slowT > 0 ? q.slow : 0, slowOf(p.l) * (q.k === 'boss' ? 0.5 : 1)); if (!q.shield) q.slowT = 1.3; hurt(s, b, q, d, true); } }
+      b.ev.push({ k: 'fire', i, t: p.t, f: p.f, e });
+      if (p.t === 'dia') for (const q of b.en.slice()) { const off = Math.abs(q.col - c); if (off <= (p.f === 'b' ? 1 : 0) && !q.dead && q.p > 0.02) { if (!q.shield) q.slow = Math.max(q.slowT > 0 ? q.slow : 0, slowOf(p) * (q.k === 'boss' ? 0.5 : 1)); if (!q.shield) q.slowT = 1.3; hurt(s, b, q, off ? d * 0.5 : d, true); } }
       else {
-        b.shots.push({ t: p.t, i, e, d, age: 0, life: p.t === 'tri' ? 0.16 : 0.38 });
+        b.shots.push({ t: p.t, f: p.f, i, e, d, age: 0, life: p.t === 'tri' ? 0.16 : 0.38 });
         const also = p.t === 'tri' && has(s, 'twin') && front(b, q => q.col === c && q !== e);
-        if (also) b.shots.push({ t: 'tri', i, e: also, d, age: 0, life: 0.2 });
+        if (also) b.shots.push({ t: 'tri', f: p.f, i, e: also, d, age: 0, life: 0.2 });
       }
     }
     for (const h of b.shots) {
       h.age += dt;
       if (h.age < h.life) continue;
       h.done = true;
-      if (h.t === 'tri') hurt(s, b, h.e, h.d);
+      if (h.t === 'tri') hurt(s, b, h.e, h.d, false, { pierce: h.f === 'a' });
       else {
         const at = h.e;
-        b.ev.push({ k: 'blast', x: at.x, p: at.p });
-        const big = has(s, 'wide');
-        for (const q of b.en.slice()) if (!q.dead && Math.abs(q.col - at.col) <= 1 && Math.abs(q.p - at.p) < (big ? 0.24 : 0.17)) hurt(s, b, q, q === at || big ? h.d : h.d * 0.65, q !== at);
+        b.ev.push({ k: 'blast', x: at.x, p: at.p, f: h.f });
+        const big = has(s, 'wide'), span = h.f === 'a' ? 2 : 1, deep = (big ? 0.24 : 0.17) + (h.f === 'a' ? 0.05 : 0);
+        for (const q of b.en.slice()) if (!q.dead && Math.abs(q.col - at.col) <= span && Math.abs(q.p - at.p) < deep) {
+          const d = q === at || big ? h.d : h.d * 0.65;
+          if (h.f === 'b' && !q.shield) { q.burn = Math.max(q.burnT > 0 ? q.burn : 0, d * 0.35); q.burnT = 2; }
+          hurt(s, b, q, d, q !== at);
+        }
       }
     }
     b.shots = b.shots.filter(h => !h.done);
     for (const e of b.en) {
       if (e.dead) continue;
       e.flash = Math.max(0, e.flash - dt); e.slowT -= dt;
+      if (e.burnT > 0) { e.burnT -= dt; e.tick += dt; if (e.tick >= 0.25) { e.tick -= 0.25; if (!e.shield) hurt(s, b, e, e.burn * 0.25, true, { burn: true }); if (e.dead) continue; } }
       e.p += e.spd * dt * (e.slowT > 0 ? 1 - e.slow : 1);
       if (e.p > 0.06 && (e.act -= dt) <= 0) act(s, b, e);
       if (e.k === 'boss' && (e.hop -= dt) <= 0) { e.hop = 3.5; e.col = e.col === 0 ? 1 : e.col === COLS - 1 ? COLS - 2 : e.col + (b.rand() < 0.5 ? -1 : 1); }
@@ -335,7 +372,13 @@ const Core = (() => {
   }
 
   function finish(s, b, win) {
-    const was = sectorOf(s.w);
+    const was = sectorOf(s.w), masons = s.board.filter(p => p && p.t === 'sq' && p.f === 'b').length;
+    const mend = () => { s.hp = Math.min(maxHp(s), s.hp + (has(s, 'mender') ? 3 : 0) + masons * 4); };
+    if (s.ch) {
+      b.over = { win, shards: 0, earned: 0, unlock: null, boss: s.w % WAVES === WAVES - 1, from: s.w };
+      if (win) { s.ch.waves++; s.w++; mend(); } else s.ch.part = Math.min(99, Math.floor(100 * b.earned / b.total));
+      return;
+    }
     s.rolled = false;
     b.over = { win, shards: 0, earned: b.earned, unlock: null, boss: s.w % WAVES === WAVES - 1, from: s.w };
     if (win) {
@@ -347,7 +390,7 @@ const Core = (() => {
       }
       s.w++;
       if (sectorOf(s.w) !== was) s.hp = maxHp(s);
-      else if (has(s, 'mender')) s.hp = Math.min(maxHp(s), s.hp + 3);
+      else mend();
     } else {
       // A loss costs ground, never pieces.
       // It always pays something, so nobody can get permanently stuck.
@@ -357,6 +400,33 @@ const Core = (() => {
       s.hp = maxHp(s);
     }
     if (b.over.unlock) { s.offers = s.offers.map((o, i) => i ? o : { t: b.over.unlock, l: o.l }); }
+  }
+
+  /* ---------- friend challenges: a board and wave packed into a short code ---------- */
+  const score = ch => ch.waves * 100 + (ch.part || 0);
+  const b36 = (n, w = 1) => n.toString(36).padStart(w, '0');
+  const check = t => { let h = 7; for (const q of t) h = (h * 31 + q.charCodeAt(0)) % 46656; return b36(h, 3); };
+  const T = Object.keys(TYPES), P = Object.keys(PERKS);
+  // points: the score to beat, as waves * 100 + percent of the wave that broke through
+  function packChallenge(s, w, points) {
+    const body = ['2', b36(w), b36(s.up.power), b36(s.up.crit), b36(s.up.core), b36(s.up.rows), b36(points), b36(s.perks.reduce((a, k) => a + (P.includes(k) ? 2 ** P.indexOf(k) : 0), 0)),
+      s.board.map((p, i) => p ? b36(i) + b36(T.indexOf(p.t) * 3 + (p.f === 'a' ? 1 : p.f === 'b' ? 2 : 0)) + b36(p.l, 2) : '').join('')].join('-');
+    return body + '-' + check(body);
+  }
+  // Codes come from links, so nothing in them is trusted: anything odd gives null.
+  function readChallenge(code) {
+    if (typeof code !== 'string' || !/^2(-[0-9a-z]{1,6}){7}-([0-9a-z]{4}){1,30}-[0-9a-z]{3}$/.test(code)) return null;
+    const cut = code.lastIndexOf('-'); if (check(code.slice(0, cut)) !== code.slice(cut + 1)) return null;
+    const f = code.split('-'), n = f.slice(1, 8).map(q => parseInt(q, 36)), [w, power, crit, core, rows, points, bits] = n;
+    if (w > 400 || power > UPGRADES.power.max || crit > UPGRADES.crit.max || core > UPGRADES.core.max || rows > UPGRADES.rows.max || points > 40000 || bits >= 2 ** P.length) return null;
+    const s = newGame(); Object.assign(s.up, { power, crit, core, rows });
+    for (const q of f[8].match(/.{4}/g)) {
+      const i = parseInt(q[0], 36), k = parseInt(q[1], 36), l = parseInt(q.slice(2), 36), t = T[Math.floor(k / 3)], form = [null, 'a', 'b'][k % 3];
+      if (!t || i >= rowsOf(s) * COLS || s.board[i] || l < 1 || l > MAX_LEVEL || form && l < EVOLVE) return null;
+      s.board[i] = form ? { t, l, f: form } : { t, l };
+    }
+    if (!s.board.some(p => p && TYPES[p.t].dmg)) return null;
+    return Object.assign(s, { w, top: w, hp: maxHp(s), energy: 0, offers: [], perks: P.filter((_, i) => Math.floor(bits / 2 ** i) % 2), ch: { from: w, target: points, waves: 0, part: 0 } });
   }
 
   const awayHours = s => 4 + s.up.night * 2;
@@ -369,7 +439,7 @@ const Core = (() => {
     return { energy, min: Math.floor(min) };
   }
 
-  return { COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, BOSSES, SHIELD, bossOf, introduces, UPGRADES, PERKS, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
+  return { VERSION, EVOLVE, FORMS, upgradeSave, canEvolve, evolve, supports, score, packChallenge, readChallenge, COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, BOSSES, SHIELD, bossOf, introduces, UPGRADES, PERKS, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
     fillOffers, reroll, same, drop, sell, sellValue, neighbours, boost, damage, earnMult, buyUpgrade, wave, startBattle, step, collectAway, awayHours };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
