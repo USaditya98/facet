@@ -6,6 +6,14 @@ body{background:var(--edge);color:var(--ink);display:grid;place-items:center;use
   font-family:"Avenir Next",Avenir,"Segoe UI Variable Display","Segoe UI",Roboto,system-ui,sans-serif;font-weight:600}
 #stage{position:relative;width:min(100vw,64vh);width:min(100vw,64dvh);height:100vh;height:100dvh;overflow:hidden;background:var(--bg)}
 @media (max-aspect-ratio:2/3){#stage{width:100vw}}
+/* wide windows: board column on the left, side panel on the right (see layout() in ui.js) */
+@media (min-aspect-ratio:11/10){#stage{width:min(100vw,140vh);width:min(100vw,140dvh)}}
+.wide>header{zoom:var(--k);left:calc(var(--col) / var(--k));grid-template-columns:1fr auto 40px;padding:10px 6px 2px 16px;row-gap:6px}
+.wide .where{grid-row:2;grid-column:1/-1;justify-content:flex-start}
+.wide>footer{zoom:var(--k);left:calc(var(--col) / var(--k));padding-left:12px}
+.wide #toast{zoom:var(--k)}
+.wide .card{zoom:var(--k);max-height:calc(100% / var(--k))}
+.wide #info{left:calc(var(--col) / 2);width:calc((var(--col) - 36px) / var(--k));transform:translate(-50%,-100%) scale(var(--k));transform-origin:50% 100%}
 canvas{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none}
 header{position:absolute;inset:0 0 auto;display:grid;grid-template-columns:auto 1fr auto 40px;gap:10px;align-items:center;
   padding:calc(env(safe-area-inset-top) + 4px) 6px 2px 12px;pointer-events:none}
@@ -183,7 +191,7 @@ button.mode{animation:none}
 #txTop div{text-align:center;display:grid}
 #txTop b{font-size:18px;font-weight:800}
 #txTop span{font-size:15px;color:var(--soft);min-height:20px}
-#txLow{position:absolute;left:0;right:0;padding:6px 14px calc(env(safe-area-inset-bottom) + 12px);display:grid;gap:8px;pointer-events:none}
+#txLow{position:absolute;bottom:auto;right:auto;padding:6px 14px calc(env(safe-area-inset-bottom) + 12px);display:grid;gap:8px;pointer-events:none}
 #txLow p{font-size:15px;line-height:1.4;color:var(--soft);min-height:63px}
 #txLow p b{color:var(--ink)}
 #txLow p b.t{display:block}
@@ -196,3 +204,8 @@ button.mode{animation:none}
 #txCover{position:absolute;inset:0;z-index:2;background:var(--bg);display:grid;place-content:center;gap:8px;text-align:center;border-radius:0}
 #txCover b{font-size:30px;font-weight:800}
 #txCover span{font-size:16px;color:var(--soft)}
+#tx.txwide #txTop,#tx.txwide #txLow{zoom:var(--k)}
+#tx.txwide #txLow div{flex-direction:column}
+#tx.txwide #txLow button{flex:none;min-height:52px}
+#tx.txwide #txLow p{min-height:0}
+.wide>footer button.primary{font-size:17px}

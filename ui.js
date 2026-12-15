@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.0'; // set by tools/release.js, together with version.json
+const VERSION = '3.1'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -41,7 +41,7 @@ const KEY = 'facet-save-2', OLD = 'facet-save';
 let s, ready = false;
 let base = null; // your own game, set aside while you play a friend's challenge
 const newest = (a, b) => !a || b && (b.rev || 0) > (a.rev || 0) ? b : a;
-function quickLoad(key) { try { return Core.upgradeSave(JSON.parse(localStorage.getItem(key))); } catch { return null; } }
+function quickLoad(key) { try { const p = Portal.load(key); return Core.upgradeSave(JSON.parse(p !== undefined ? p : localStorage.getItem(key))); } catch { return null; } }
 function load() { s = quickLoad(KEY) || quickLoad(OLD) || Core.newGame(); }
 // Browsers can hold localStorage in memory for a while, and lose it if the app is killed.
 // IndexedDB with strict durability reaches the disk before it reports success, so every save goes to both.
@@ -75,6 +75,7 @@ async function store() {
   if (!ready || !own || !s.ch && battle && !battle.over) return false;
   own.seen = Date.now(); own.rev = (own.rev || 0) + 1; // the higher rev is the newer copy
   const text = JSON.stringify(own); let quick = false;
+  if (Portal.cg && Portal.save(KEY, text)) return true; // on CrazyGames, saves go through their Data module
   try { localStorage.setItem(KEY, text); quick = true; } catch { /* storage blocked */ }
   return await diskSave(JSON.parse(text)) || quick;
 }
@@ -92,7 +93,7 @@ function wake() {
   try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch { /* no audio */ }
 }
 function tone(f, dur, type = 'sine', vol = 0.12, to = f, delay = 0) {
-  if (!s.sound || !ac || ac.state !== 'running') return;
+  if (!s.sound || Portal.muted || !ac || ac.state !== 'running') return;
   const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
   o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + dur);
   g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
@@ -116,22 +117,29 @@ const vis = Array.from({ length: CELLS }, rest);
 
 /* ---------- layout ---------- */
 const L = {};
-let scale = 1, H = 800;
+let scale = 1, H = 800, VW = W;
+// Phones and tall windows: one column, 400 units wide. Wide windows (desktop, game portals): the board column on the left
+// gets the full height, and a side panel on the right holds the header, shop and buttons.
+const WIDE_H = 520;
 function layout() {
   const box = $('stage').getBoundingClientRect(), d = Math.min(devicePixelRatio || 1, 2.5);
   const w = Math.round(box.width * d), h = Math.round(box.height * d);
   if (cv.width !== w || cv.height !== h) { cv.width = w; cv.height = h; }
-  const css = box.width / W;
-  scale = w / W; H = box.height / css;
+  L.wide = box.width / box.height > 1.1;
+  const css = L.wide ? box.height / WIDE_H : box.width / W;
+  scale = css * d; H = box.height / css; VW = box.width / css;
+  $('stage').classList.toggle('wide', L.wide); $('stage').style.setProperty('--col', W * css + 'px'); $('stage').style.setProperty('--k', L.wide ? Math.max(1, css) : 1); // buttons and words grow with big windows
   const rows = Core.rowsOf(s), gap = 5;
-  L.top = $('top').offsetHeight / css + 4;
-  const bottom = H - $('bottom').offsetHeight / css - 4;
-  L.shopH = 56; L.shopY = bottom - L.shopH;
-  const room = L.shopY - L.top - 26;
+  L.top = L.wide ? 8 : $('top').offsetHeight / css + 4;
+  const bottom = H - $('bottom').getBoundingClientRect().height / css - 4, slots = Math.max(3, s.offers.length || 3 + s.up.cards);
+  L.panel = VW - W; L.sc = L.wide ? W + L.panel / 2 : W / 2; // the shop's centre line
+  L.shopH = L.wide ? 50 : 56; L.shopY = L.wide ? bottom - slots * (L.shopH + 8) + 8 : bottom - L.shopH;
+  L.stackH = L.wide ? slots * (L.shopH + 8) - 8 : L.shopH;
+  const floor = L.wide ? H - 14 : L.shopY, room = floor - L.top - 26;
   L.bx = 10; L.w = (W - 20 - (COLS - 1) * gap) / COLS; L.pw = L.w + gap;
   L.s = clamp((room - Math.max(125, room * 0.34)) / rows - gap, 26, L.w * 0.94);
   L.p = L.s + gap; L.z = Math.min(L.s, L.w); L.full = W - 20;
-  L.by = L.shopY - 12 - rows * L.p + gap;
+  L.by = floor - 12 - rows * L.p + gap;
   L.wall = L.by - 15;
   L.fh = L.wall - L.top;
   L.css = css;
@@ -144,9 +152,12 @@ function cellFrom(x, y) {
   const c = Math.floor((x - L.bx + 2.5) / L.pw), r = Math.floor((y - L.by + 3) / L.p);
   return c >= 0 && c < COLS && r >= 0 && r < Core.rowsOf(s) ? r * COLS + c : -1;
 }
-const cardW = () => (W - 24 - (s.offers.length - 1) * 8) / s.offers.length;
-const cardX = i => 12 + i * (cardW() + 8);
-const offerFrom = (x, y) => y < L.shopY || y > L.shopY + L.shopH ? -1 : s.offers.findIndex((_, i) => x >= cardX(i) && x <= cardX(i) + cardW());
+// In a wide window the offers stack down the side panel; otherwise they sit in a row under the board.
+const cardW = () => L.wide ? L.panel - 24 : (W - 24 - (s.offers.length - 1) * 8) / s.offers.length;
+const cardX = i => L.wide ? W + 12 : 12 + i * (cardW() + 8);
+const cardY = i => L.wide ? L.shopY + i * (L.shopH + 8) + L.shopH / 2 : L.shopY + L.shopH / 2;
+const offerFrom = (x, y) => s.offers.findIndex((_, i) => x >= cardX(i) && x <= cardX(i) + cardW() && Math.abs(y - cardY(i)) <= L.shopH / 2);
+const sellOver = p => L.wide ? p.x > W + 4 : p.y > L.shopY;
 
 /* ---------- shapes ---------- */
 function poly(c, x, y, r, n, rot, fresh = true) { if (fresh) c.beginPath(); for (let i = 0; i < n; i++) c[i ? 'lineTo' : 'moveTo'](x + Math.cos(rot + i * TAU / n) * r, y + Math.sin(rot + i * TAU / n) * r); c.closePath(); }
@@ -322,7 +333,7 @@ function drawMood() {
 
 function draw() {
   cx.setTransform(scale, 0, 0, scale, 0, 0);
-  cx.fillStyle = BG; cx.fillRect(0, 0, W, H + 1);
+  cx.fillStyle = BG; cx.fillRect(0, 0, VW, H + 1);
   cx.save();
   if (shake > 0.2 && !calm) cx.translate(Math.sin(real * 71) * shake * 0.5, Math.cos(real * 57) * shake * 0.5);
   const held = drag && drag.moved ? drag : null, hover = held ? cellFrom(held.x, held.y) : -1;
@@ -492,16 +503,16 @@ function drawBattle() {
 }
 
 function shop(held) {
-  const mid = L.shopY + L.shopH / 2, sell = held && held.src.cell !== undefined;
+  const mid = L.shopY + L.stackH / 2, sell = held && held.src.cell !== undefined;
   if (s.ch) {
     const t = s.ch.target;
-    words(`You: ${tally(s.ch.waves * 100)}`, W / 2, mid - (t ? 11 : 0), 18);
-    if (t) words(`Friend: ${tally(t)}`, W / 2, mid + 13, 14, SOFT, 'center', 600);
+    words(`You: ${tally(s.ch.waves * 100)}`, L.sc, mid - (t ? 11 : 0), 18);
+    if (t) words(`Friend: ${tally(t)}`, L.sc, mid + 13, 14, SOFT, 'center', 600);
     return;
   }
   if (shopOut > 0.01) {
     cx.globalAlpha = shopOut;
-    words(`Wave earnings ${fmt(battle ? battle.earned : 0)}`, W / 2, mid + (1 - shopOut) * 20, 18, SOFT);
+    words(`Wave earnings ${fmt(battle ? battle.earned : 0)}`, L.sc, mid + (1 - shopOut) * 20, 18, SOFT);
     cx.globalAlpha = 1;
   }
   const w = cardW();
@@ -511,7 +522,7 @@ function shop(held) {
     const q = calm ? 1 : (real - c.at) * 3.4, k = outBack(q); if (q <= 0) return;
     const can = s.energy >= Core.cost(o.l), sel = picked && picked.offer === i, gone = held && held.src.offer === i;
     c.up += ((sel ? 1 : 0) - c.up) * 0.25;
-    const x = cardX(i) + w / 2, y = mid + (1 - k) * 70 + shopOut * (L.shopH + 40 + i * 14) - c.up * 8;
+    const x = cardX(i) + w / 2, y = cardY(i) + (1 - k) * 70 + shopOut * (L.shopH + 40 + i * 14) - c.up * 8;
     cx.save(); cx.globalAlpha = clamp(q * 2, 0, 1) * (1 - Math.max(shopOut, sellT) ); cx.translate(x, y); cx.rotate((1 - k) * 0.12 * (i % 2 ? 1 : -1)); cx.scale(0.9 + k * 0.1, 0.9 + k * 0.1);
     box(-w / 2, -L.shopH / 2, w, L.shopH, 16, CARD);
     if (sel) { cx.lineWidth = 3; cx.strokeStyle = INK; cx.beginPath(); cx.roundRect(-w / 2 + 1.5, -L.shopH / 2 + 1.5, w - 3, L.shopH - 3, 15); cx.stroke(); }
@@ -522,9 +533,9 @@ function shop(held) {
   });
   cards.length = s.offers.length; cards.fresh = false;
   if (sellT > 0.01) {
-    const over = sell && held.y > L.shopY, g = over ? 4 : 0;
-    cx.globalAlpha = sellT; box(12 - g, L.shopY - g, W - 24 + g * 2, L.shopH + g * 2, 16, over ? INK : MUTE);
-    if (sell) words(`Drop here to sell for ${fmt(Core.sellValue(held.piece))}`, W / 2, mid, 17, over ? ON : INK);
+    const over = sell && sellOver(held), g = over ? 4 : 0, sx = L.wide ? W + 12 : 12, sw = L.wide ? L.panel - 24 : W - 24;
+    cx.globalAlpha = sellT; box(sx - g, L.shopY - g, sw + g * 2, L.stackH + g * 2, 16, over ? INK : MUTE);
+    if (sell) words(L.wide ? `Sell for ${fmt(Core.sellValue(held.piece))}` : `Drop here to sell for ${fmt(Core.sellValue(held.piece))}`, L.sc, mid, 17, over ? ON : INK);
     cx.globalAlpha = 1;
   }
 }
@@ -731,7 +742,7 @@ const pieceOf = src => src.offer !== undefined ? s.offers[src.offer] : s.board[s
 function tryDrop(src, cell, from, plain) {
   if (!plain && src.cell !== undefined && src.cell !== cell && Core.fusionOf(s.board[src.cell], s.board[cell])) { if (from) Object.assign(vis[src.cell], from); picked = null; refresh(); return askFuse(src.cell, cell); }
   const was = { ...pieceOf(src) }, there = s.board[cell] && { ...s.board[cell] }, best = Math.max(0, ...s.board.map(p => p ? p.l : 0));
-  if (!from) from = src.cell !== undefined ? { x: vis[src.cell].x, y: vis[src.cell].y } : { x: cardX(src.offer) + cardW() / 2, y: L.shopY + L.shopH / 2 };
+  if (!from) from = src.cell !== undefined ? { x: vis[src.cell].x, y: vis[src.cell].y } : { x: cardX(src.offer) + cardW() / 2, y: cardY(src.offer) };
   const r = Core.drop(s, src, cell), v = vis[cell];
   picked = null;
   if (r === 'poor') { toast('Not enough energy yet'); tone(180, 0.12, 'triangle', 0.08, 140); }
@@ -806,7 +817,7 @@ function moveHand(dt) {
     const b = $(step.tap).getBoundingClientRect(), o = cv.getBoundingClientRect();
     x = (b.left + b.width / 2 - o.left) / L.css; y = (b.top + b.height / 2 - o.top) / L.css; press = Math.max(0, Math.sin(handT * 5)); show = clamp(handT * 4, 0, 1);
   } else {
-    const a = { x: cardX(step.from) + cardW() * 0.3, y: L.shopY + L.shopH / 2 }, b = cellAt(step.to), k = clamp((q - 0.2) / 0.45, 0, 1), m = k * k * (3 - 2 * k);
+    const a = { x: cardX(step.from) + cardW() * 0.3, y: cardY(step.from) }, b = cellAt(step.to), k = clamp((q - 0.2) / 0.45, 0, 1), m = k * k * (3 - 2 * k);
     x = a.x + (b.x - a.x) * m; y = a.y + (b.y - a.y) * m - Math.sin(m * Math.PI) * 14;
     show = clamp(q / 0.1, 0, 1) * clamp((0.95 - q) / 0.12, 0, 1); press = q > 0.12 && q < 0.72 ? 1 : 0;
     step.ghost = press && q > 0.18 ? { x, y: y - 4, a: show * 0.6 } : null;
@@ -979,6 +990,7 @@ const GLYPH = {
   update: 'M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5',
   trash: 'M4.500 6.500h15M9.500 6.500V4h5v2.500M6.500 6.500l1 14h9l1-14M10.300 10.500v6M13.700 10.500v6',
   home: 'M4 11l8-7 8 7v9.500h-5.500V14h-5v6.500H4z',
+  legal: 'M7 3h7l4 4v14H7zM14 3v4h4M10 12h5M10 16h5',
   tactics: 'M4 4h16v16H4zM4 12h16M12 4v16M4 4h8v8H4zM12 12h8v8h-8z',
   help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.3-1 .9-1 1.700M12 17h.01',
   go: 'M9.500 5.500l6.500 6.500-6.500 6.500',
@@ -1108,7 +1120,7 @@ function drawEvolve() {
   const t = evo.t, from = cellAt(evo.cell), cx0 = W / 2, cy0 = H * 0.43, smooth = q => { q = clamp(q, 0, 1); return q * q * (3 - 2 * q); };
   const up = smooth(t / EVO.lift) * (1 - smooth((t - EVO.back) / (EVO.end - EVO.back))), x = from.x + (cx0 - from.x) * up, y = from.y + (cy0 - from.y) * up;
   const charge = clamp((t - EVO.lift) / (EVO.burst - EVO.lift), 0, 1), after = t - EVO.burst, hue = FILL[evo.after.t], r = L.z * 0.28;
-  cx.globalAlpha = 0.86 * up; cx.fillStyle = BG; cx.fillRect(0, 0, W, H + 1); cx.globalAlpha = 1;
+  cx.globalAlpha = 0.86 * up; cx.fillStyle = BG; cx.fillRect(0, 0, VW, H + 1); cx.globalAlpha = 1;
   const rank = Core.fused(evo.after) ? 4 : Core.stage(evo.after);
   if (after >= 0) { // rays of light turn behind the new form, more of them each time
     const n = 6 + rank * 4; cx.save(); cx.translate(x, y); cx.rotate(after * 0.9); cx.fillStyle = hue;
@@ -1222,6 +1234,21 @@ function duelOver() {
     ${!first && duel.best > got ? `<p>Your best is ${tally(duel.best)}.</p>` : ''}
     <div class="stack"><button class="primary" data-do="sendDuel">${t ? 'Send my score' : 'Send challenge'}</button><button data-duel="${duel.code}">Try again</button><button data-do="leaveDuel">Back to my game</button></div>`);
 }
+/* ---------- privacy and terms ---------- */
+function legal() {
+  const where = Portal.cg ? 'through CrazyGames\u2019 save system, which keeps it with your CrazyGames account if you are signed in, or in this browser if you are not' : 'in this browser, on this device only';
+  show(`${bar('Privacy and terms', 'Updated December 2026')}
+    <h3>Privacy</h3>
+    <p class="hint">Facet does not ask for your name, email or any other personal details, and it has no accounts of its own.</p>
+    <p class="hint">Your progress (board, shards, upgrades, achievements and settings) is saved ${where}. Clearing your browser data, or <b>Start over</b> in Your stats, deletes it.</p>
+    <p class="hint">The game itself has no ads, no analytics and no tracking.${Portal.cg ? ' CrazyGames runs the site you are playing on, and its own privacy policy covers what the site collects.' : ''}</p>
+    ${Portal.cg ? '' : '<p class="hint">Challenge, daily puzzle and Tactics links hold only game data (a board, moves or a score). They are sent only when you choose to share them, and only to the people you send them to.</p>'}
+    <h3>Terms</h3>
+    <p class="hint">Facet is free to play and is provided as it is, without any guarantee. Your progress could be lost, for example if your browser clears its storage.</p>
+    <p class="hint">Shards, upgrades and everything else in the game have no money value and cannot be bought, sold or exchanged.</p>
+    <p class="hint">The game, its code and its artwork belong to its creator. Please don\u2019t copy, re-host or sell it.</p>`, 'sheet');
+}
+
 /* ---------- daily puzzle ---------- */
 const today = () => Core.dayNumber();
 const dailyOpen = () => !!base || s.top >= 8 ? !Core.dailyDone(base || s, today()) : false;
@@ -1236,7 +1263,7 @@ function dailyOver() {
   if (r && r.first) for (let i = 0; i < 4; i++) later(i * 0.15, () => shards(60 + i * 93, L.top + 90, 20, 1.4, KINDS.map(k => FILL[k])));
   show(`<h2>You held ${tally(got)}</h2>${r ? `<p>${r.first ? `Daily puzzle #${day} done. Streak: <b>${r.streak} day${r.streak > 1 ? 's' : ''}</b>, +${r.pay} shards.` : r.better ? 'A new best for today!' : `Your best today is ${tally(r.best)}.`}</p>` : ''}
     <p class="hint">A new puzzle comes at midnight.</p>
-    <div class="stack"><button class="primary" data-do="shareDaily">Share my score</button><button data-daily="${day}">Try again</button><button data-do="leaveDuel">Back to my game</button></div>`);
+    <div class="stack">${Portal.cg ? '' : '<button class="primary" data-do="shareDaily">Share my score</button>'}<button data-daily="${day}">Try again</button><button data-do="leaveDuel">Back to my game</button></div>`);
 }
 async function shareDaily() {
   const day = duel.day, best = Math.max(0, duel.best), w = Math.floor(best / 100), own = base || s, streak = own.daily && own.daily.day === day ? own.daily.streak : 1;
@@ -1277,6 +1304,7 @@ addEventListener('hashchange', () => { if (ready) openLink(); });
 let toastT;
 function toast(t) { $('toast').textContent = t; $('toast').classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => $('toast').classList.remove('on'), 2600); }
 function show(html, kind = '') {
+  Portal.pause(); // a dialog or menu is a break in play
   $('modal').className = kind;
   const y = $('modal').hidden ? 0 : $('card').scrollTop;
   $('card').innerHTML = html; $('modal').hidden = false; $('card').scrollTop = y;
@@ -1291,7 +1319,7 @@ function show(html, kind = '') {
   }
   $('card').focus({ preventScroll: true });
 }
-function close() { $('modal').hidden = true; refresh(); if (waiting !== null && !battle) openLink(); }
+function close() { $('modal').hidden = true; Portal.play(); refresh(); if (waiting !== null && !battle) openLink(); }
 function upgrades(bought) {
   show(`${bar('Upgrades', 'Yours forever', `<div class="purse" aria-label="${fmt(s.shards)} shards">${glyph('gem')}<b>${fmt(s.shards)}</b></div>`)}
     <div class="ups">${Object.entries(Core.UPGRADES).map(([k, u]) => {
@@ -1307,9 +1335,9 @@ function menu() {
   if (s.ch) return show(`${bar('Challenge', `You: ${tally(s.ch.waves * 100)}${s.ch.target ? `. Friend: ${tally(s.ch.target)}` : ''}`)}
     <div class="ups">${row('update', 'Start again', `data-duel="${duel.code}"`)}${sound}${row('home', 'Back to my game', 'data-do="leaveDuel"')}</div>`, 'sheet');
   show(`${bar('Facet', `Furthest: ${place(s.top)}`)}<div class="ups">
-    ${s.top < 3 ? '' : row('tactics', 'Tactics', 'data-do="tactics"', 'Shapes on a chessboard')}${s.top < 8 ? '' : row('daily', 'Daily puzzle', 'data-do="dailyIntro"', dailyOpen() ? '<mark>New</mark>' : s.daily && s.daily.day >= today() - 1 && s.daily.streak > 1 ? `${s.daily.streak}-day streak` : 'Done today')}${s.top < 8 ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Your perks', 'data-do="perkList"', `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${s.top < 1 ? '' : row('gauge', 'Difficulty', battle ? 'disabled' : 'data-do="difficulty"', (Core.MODES[s.mode] || Core.MODES.normal).name)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${sound}
-    ${canInstall() ? row('install', 'Install app', 'data-do="install"') : ''}${newer ? row('update', 'Update now', 'data-do="update"', 'New version') : row('update', 'Check for updates', 'data-do="check"', VERSION)}</div>
-    <p class="hint">Saved on this device after every wave.</p>`, 'sheet');
+    ${s.top < 3 ? '' : row('tactics', 'Tactics', 'data-do="tactics"', 'Shapes on a chessboard')}${s.top < 8 ? '' : row('daily', 'Daily puzzle', 'data-do="dailyIntro"', dailyOpen() ? '<mark>New</mark>' : s.daily && s.daily.day >= today() - 1 && s.daily.streak > 1 ? `${s.daily.streak}-day streak` : 'Done today')}${s.top < 8 || Portal.cg ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Your perks', 'data-do="perkList"', `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${s.top < 1 ? '' : row('gauge', 'Difficulty', battle ? 'disabled' : 'data-do="difficulty"', (Core.MODES[s.mode] || Core.MODES.normal).name)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${sound}
+    ${row('legal', 'Privacy and terms', 'data-do="legal"')}${canInstall() ? row('install', 'Install app', 'data-do="install"') : ''}${Portal.cg ? '' : newer ? row('update', 'Update now', 'data-do="update"', 'New version') : row('update', 'Check for updates', 'data-do="check"', VERSION)}</div>
+    <p class="hint">${Portal.cg ? "Saved after every wave." : "Saved on this device after every wave."}</p>`, 'sheet');
 }
 function guide() {
   const open = Core.unlocked(s), entry = ([k, E]) => `<div class="perk"><canvas data-foe="${k}"></canvas><span><b>${E.name}</b>${E.text}</span></div>`;
@@ -1319,7 +1347,7 @@ function guide() {
     <h3>Bosses</h3><p class="hint">One ends each sector. They switch columns, and one breach ends the wave.</p><div class="ups">${Object.entries(Core.BOSSES).map(entry).join('')}</div>`, 'sheet');
 }
 const DO = {
-  close, dailyIntro, shareDaily, upgrades: () => upgrades(), achievements: () => achievements(), themes, statsPage, difficulty, fuseYes, fuseSwap: () => { const q = fusing; close(); tryDrop({ cell: q.from }, q.to, null, true); }, relax: () => pickMode('relaxed'), guide, choosePerk, perkList, update, challengeIntro, leaveDuel, sendDuel, duelBack: () => duelOver(),
+  close, legal, dailyIntro, shareDaily, upgrades: () => upgrades(), achievements: () => achievements(), themes, statsPage, difficulty, fuseYes, fuseSwap: () => { const q = fusing; close(); tryDrop({ cell: q.from }, q.to, null, true); }, relax: () => pickMode('relaxed'), guide, choosePerk, perkList, update, challengeIntro, leaveDuel, sendDuel, duelBack: () => duelOver(),
   async check() { const r = await checkUpdate(); if (r === null) toast("Couldn't check. Are you online?"); else if (r) menu(); else toast('You have the latest version'); },
   sound() { s.sound = !s.sound; wake(); store(); menu(); },
   wipe() { show('<h2>Start over?</h2><p>This erases your board, shards, upgrades, perks and achievements for good.</p><div class="stack"><button class="primary" data-do="close">Keep my progress</button><button data-do="wipeYes">Erase everything</button></div>'); },
@@ -1343,7 +1371,7 @@ $('modal').addEventListener('click', e => {
   else if (b.dataset.up && Core.buyUpgrade(s, b.dataset.up)) { tone(523, 0.3, 'triangle', 0.14, 1046); buzz(15); store(); layout(); refresh(); upgrades(b.dataset.up); }
   else if (b.dataset.do) DO[b.dataset.do]();
 });
-addEventListener('keydown', e => { if (e.key === 'Escape') { if ($('modal').hidden) menu(); else if (!(s.ch && !battle && s.hp <= 0)) close(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !Portal.cg) { /* portals keep Escape for themselves */ if ($('modal').hidden) menu(); else if (!(s.ch && !battle && s.hp <= 0)) close(); } });
 
 /* ---------- pointer: drag, or tap a shape and then tap where it goes ---------- */
 const at = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / L.css, y: (e.clientY - r.top) / L.css }; };
@@ -1376,7 +1404,7 @@ cv.addEventListener('pointerup', e => {
   const cell = cellFrom(d.x, d.y);
   const from = { x: d.rx, y: d.ry };
   if (cell >= 0 && cell !== d.src.cell) tryDrop(d.src, cell, from);
-  else if (!s.ch && d.src.cell !== undefined && d.y > L.shopY) { const v = Core.sell(s, d.src.cell); vis[d.src.cell] = rest(); burst(d.rx, d.ry, FILL[d.piece.t], 14); fly(d.rx, d.ry, 6); toast(`Sold for ${fmt(v)} energy`); tone(400, 0.12, 'triangle', 0.1, 250); store(); refresh(); }
+  else if (!s.ch && d.src.cell !== undefined && sellOver(d)) { const v = Core.sell(s, d.src.cell); vis[d.src.cell] = rest(); burst(d.rx, d.ry, FILL[d.piece.t], 14); fly(d.rx, d.ry, 6); toast(`Sold for ${fmt(v)} energy`); tone(400, 0.12, 'triangle', 0.1, 250); store(); refresh(); }
   else { if (d.src.cell !== undefined) Object.assign(vis[d.src.cell], from); refresh(); }
 });
 cv.addEventListener('pointercancel', () => { if (drag && drag.src.cell !== undefined && drag.moved) Object.assign(vis[drag.src.cell], { x: drag.rx, y: drag.ry }); drag = null; refresh(); });
@@ -1392,7 +1420,7 @@ $('rerollBtn').onclick = () => { wake(); picked = null; learnt('reroll'); if (Co
 let newer = false, checked = 0;
 // true: a newer version is out, false: up to date, null: could not check
 async function checkUpdate() {
-  checked = Date.now();
+  checked = Date.now(); if (Portal.cg) return false; // the portal hosts and updates the files
   try {
     const r = await fetch('version.json', { cache: 'no-store' });
     if (!r.ok) return null;
@@ -1426,15 +1454,18 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) { sto
 let installEvt;
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
-const canInstall = () => !installed() && (installEvt || isIOS);
+const canInstall = () => !Portal.cg && !installed() && (installEvt || isIOS);
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; });
 addEventListener('appinstalled', () => { installEvt = null; toast('Installed'); });
-if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(e => console.warn('Offline mode unavailable', e));
+if ('serviceWorker' in navigator && !Portal.cg) navigator.serviceWorker.register('sw.js').catch(e => console.warn('Offline mode unavailable', e));
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
 /* ---------- go ---------- */
 load(); paint(s.theme); layout();
 async function begin() {
+  await Portal.ready;
+  if (Portal.locked()) { document.body.innerHTML = '<p style="font:600 20px system-ui;text-align:center;padding:40px">Facet is available only on CrazyGames.</p>'; return; }
+  if (Portal.cg) { s = quickLoad(KEY) || s; paint(s.theme); ready = true; layout(); money = s.energy; cards.fresh = true; if (!openLink() && Core.perksOwed(s) && $('modal').hidden) choosePerk(); if ($('modal').hidden) Portal.play(); requestAnimationFrame(frame); return; }
   const [now, before] = (await Promise.race([Promise.all([diskLoad(KEY), diskLoad(OLD)]), new Promise(r => setTimeout(r, 3000, [null, null]))])).map(Core.upgradeSave);
   s = newest(quickLoad(KEY), now) || newest(quickLoad(OLD), before) || s;
   paint(s.theme); ready = true;

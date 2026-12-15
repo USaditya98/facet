@@ -33,11 +33,17 @@ const TX = (() => {
   }
   function leave() { el('tx').hidden = true; document.body.classList.remove('tx-on'); g = null; cancelAnimationFrame(raf); raf = 0; close(); refresh(); }
   function resize() {
-    const r = el('tx').getBoundingClientRect(), top = el('txTop').getBoundingClientRect().bottom - r.top;
-    const size = Math.max(160, Math.min(r.width - 20, r.height - top - 230)), dpr = Math.min(3, devicePixelRatio || 1); // leave room under the board for the words and buttons
+    const r = el('tx').getBoundingClientRect(), wide = r.width / r.height > 1.1, k = wide ? Math.max(1, r.height / 520) : 1;
+    el('tx').classList.toggle('txwide', wide); el('tx').style.setProperty('--k', k);
+    const top = el('txTop').getBoundingClientRect().bottom - r.top, dpr = Math.min(3, devicePixelRatio || 1);
     cv.style.width = r.width + 'px'; cv.style.height = r.height + 'px'; cv.width = r.width * dpr; cv.height = r.height * dpr; c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    box.size = size; box.x = (r.width - size) / 2; box.y = top + 10;
-    el('txLow').style.top = box.y + size + 14 + 'px';
+    if (wide) { // board on the left, words and buttons beside it
+      const size = Math.max(160, Math.min(r.height - top - 14, r.width - 300 * k)); box.size = size; box.x = Math.max(14, (r.width - size - 330 * k) / 2); box.y = top + 4;
+      const low = el('txLow'); low.style.top = box.y / k + 'px'; low.style.left = (box.x + size + 16) / k + 'px'; low.style.width = Math.min(360 * k, r.width - box.x - size - 30) / k + 'px';
+    } else { // leave room under the board for the words and buttons
+      const size = Math.max(160, Math.min(r.width - 20, r.height - top - 230)); box.size = size; box.x = (r.width - size) / 2; box.y = top + 10;
+      const low = el('txLow'); low.style.top = box.y + size + 14 + 'px'; low.style.left = '0px'; low.style.width = '100%';
+    }
   }
   function status() {
     if (!g) return;
@@ -169,8 +175,8 @@ const TX = (() => {
     show(`${bar('Tactics', `Shapes on a chessboard. Wins against the computer: ${o.wins}`)}
       <div class="ups">${o.learned ? '' : row('help', 'Learn to play', 'data-do="txLearn"', '<mark>Start here</mark>')}${cur ? row('update', 'Continue', 'data-do="txResume"', o.cur.mode === 'ai' ? `Against ${LEVEL[o.cur.level]}` : 'Two players') : ''}
       ${row('tactics', 'Play the computer: Easy', 'data-do="txEasy"', '1 shard a win')}${row('tactics', 'Play the computer: Medium', 'data-do="txMedium"', '2 shards a win')}${row('tactics', 'Play the computer: Hard', 'data-do="txHard"', '3 shards a win')}
-      ${row('duels', 'Two players on this phone', 'data-do="txLocal"')}${row('send', 'Play a friend by link', 'data-do="txLink"', 'You move first')}
-      ${links.map(([id, q]) => { const h = T.unpack(q.moves); return h ? row('send', 'Friend game', `data-txlink="${id}"`, h.over ? 'Finished' : h.turn === q.me ? 'Your turn' : 'Their turn') : ''; }).join('')}
+      ${row('duels', 'Two players on this phone', 'data-do="txLocal"')}${Portal.cg ? '' : row('send', 'Play a friend by link', 'data-do="txLink"', 'You move first')}
+      ${Portal.cg ? '' : links.map(([id, q]) => { const h = T.unpack(q.moves); return h ? row('send', 'Friend game', `data-txlink="${id}"`, h.over ? 'Finished' : h.turn === q.me ? 'Your turn' : 'Their turn') : ''; }).join('')}
       ${o.learned ? row('help', 'Learn to play again', 'data-do="txLearn"', '2 minutes') : ''}${row('help', 'All the rules', 'data-do="txRules"')}</div>
       <p class="hint">Paid wins: up to 3 a day.</p>`, 'sheet');
   }
