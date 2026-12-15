@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.2'; // set by tools/release.js, together with version.json
+const VERSION = '3.3'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -9,27 +9,35 @@ sessionStorage.removeItem('mixed');
 const $ = id => document.getElementById(id);
 const cv = $('game'), cx = cv.getContext('2d');
 const TAU = Math.PI * 2, W = 400, DARK = '#1B2236';
-// Every colour that belongs to the board and the popups comes from a theme. Shapes keep their own colours.
+// Every colour that belongs to the board and the popups comes from a theme. Shapes keep their own colours,
+// except in Ink, which paints your shapes black and the enemies red (shapes: one colour for every shape, foe: enemy colour, mark: boss mark).
 const THEMES = {
   day: { name: 'Day', need: 0, bg: '#DCE4EF', ink: '#1B2236', soft: '#56607A', on: '#FFFFFF', card: '#FFFFFF', cell: '#F4F7FB', lane: '#E9EEF6', line: '#B9C5D6', mute: '#C9D3E1', edge: '#CBD5E3' },
+  ink: { name: 'Ink', need: 0, bg: '#FFFFFF', ink: '#000000', soft: '#555555', on: '#FFFFFF', card: '#FFFFFF', cell: '#F1F1F1', lane: '#FAFAFA', line: '#BDBDBD', mute: '#DCDCDC', edge: '#E2E2E2', shapes: '#000000', foe: '#E10600', mark: '#000000', good: '#000000' },
   night: { name: 'Night', need: 3, bg: '#161B29', ink: '#E8ECF6', soft: '#A0ABC4', on: '#161B29', card: '#283047', cell: '#232A3E', lane: '#1C2234', line: '#48526E', mute: '#353E58', edge: '#0E121C' },
   paper: { name: 'Paper', need: 8, bg: '#ECE7DD', ink: '#2B2620', soft: '#6B6355', on: '#FFFFFF', card: '#FFFEFB', cell: '#F8F5EE', lane: '#F2EEE5', line: '#CCC3B2', mute: '#DAD3C5', edge: '#DFD8CA' },
   moss: { name: 'Moss', need: 14, bg: '#D5DED3', ink: '#1C2A20', soft: '#4C5D51', on: '#FFFFFF', card: '#FBFDFA', cell: '#EFF4ED', lane: '#E2E9E0', line: '#AFBFAE', mute: '#C3CFC1', edge: '#C6D1C4' },
   carbon: { name: 'Carbon', need: 21, bg: '#000000', ink: '#F2F2F2', soft: '#A6A6A6', on: '#000000', card: '#212121', cell: '#191919', lane: '#101010', line: '#4A4A4A', mute: '#303030', edge: '#000000' },
   print: { name: 'Blueprint', need: 30, bg: '#1D3557', ink: '#EDF3FB', soft: '#A9BFDB', on: '#1D3557', card: '#2E4C76', cell: '#28436A', lane: '#233C60', line: '#5577A3', mute: '#3A5B88', edge: '#162A46' },
 };
-let INK, BG, SOFT, ON, CARD, CELL, LANE, LINE, MUTE;
+let INK, BG, SOFT, ON, CARD, CELL, LANE, LINE, MUTE, FOE, MARK, GOOD, MONO;
 function paint(k) {
   const t = THEMES[k] || THEMES.day, css = document.documentElement.style;
   [INK, BG, SOFT, ON, CARD, CELL, LANE, LINE, MUTE] = [t.ink, t.bg, t.soft, t.on, t.card, t.cell, t.lane, t.line, t.mute];
+  [FOE, MARK, GOOD] = [t.foe || t.ink, t.mark || '#F0503C', t.good || '#0E7E57'];
+  if (typeof FILL !== 'undefined') shade(t);
   for (const v of ['bg', 'ink', 'soft', 'on', 'card', 'line', 'mute', 'edge']) css.setProperty('--' + v, t[v]);
   css.colorScheme = t.on === '#FFFFFF' ? 'light' : 'dark';
   document.querySelector('meta[name=theme-color]').content = t.bg;
 }
-paint('day');
-const FILL = { tri: '#F0503C', circ: '#FFB31A', sq: '#14A06F', dia: '#2F7BEF', hex: '#8B4BE0', pent: '#D6488C' };
-const KINDS = Object.keys(FILL); // confetti uses the six basic colours
-for (const k in Core.TYPES) if (Core.TYPES[k].from) FILL[k] = FILL[Core.TYPES[k].from[0]];
+const COLOURS = { tri: '#F0503C', circ: '#FFB31A', sq: '#14A06F', dia: '#2F7BEF', hex: '#8B4BE0', pent: '#D6488C' };
+const FILL = {}, KINDS = Object.keys(COLOURS); // confetti uses the six basic colours
+function shade(t) {
+  MONO = !!t.shapes;
+  for (const k of KINDS) FILL[k] = t.shapes || COLOURS[k];
+  for (const k in Core.TYPES) if (Core.TYPES[k].from) FILL[k] = FILL[Core.TYPES[k].from[0]];
+}
+paint('day'); shade(THEMES.day);
 const pair = t => (Core.TYPES[t].from || [t, t]).map(k => FILL[k]);
 const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -192,7 +200,7 @@ function piece(c, p, x, y, r, number = true) {
   c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = Math.max(1, r * 0.06);
   for (let i = 0; i < marks; i++) { path(c, p.t, x, y, r * (1.02 - i * 0.14)); c.stroke(); }
   if (!number) return;
-  c.fillStyle = p.t === 'circ' ? DARK : '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillStyle = p.t === 'circ' && !MONO ? DARK : '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
   c.font = `800 ${r * (p.l > 9 ? (p.t === 'tri' ? 0.74 : 0.86) : 0.98)}px ${font()}`;
   c.fillText(p.l, x, y + (p.t === 'tri' ? r * 0.24 : r * 0.05));
   if (!p.f) return;
@@ -228,7 +236,7 @@ function badge(c, k, x, y, r, fill = INK) {
   c.scale(r * 0.82, r * 0.82); c.beginPath(); SIGNS[k](c); c.lineWidth = 0.24; c.lineCap = c.lineJoin = 'round'; c.stroke(); c.restore();
 }
 function enemy(c, k, x, y, r, flash) {
-  c.fillStyle = flash ? '#6B7794' : INK; c.strokeStyle = INK; c.lineJoin = 'round'; c.lineWidth = r * 0.2;
+  c.fillStyle = flash ? (FOE === INK ? '#6B7794' : INK) : FOE; c.strokeStyle = FOE; c.lineJoin = 'round'; c.lineWidth = r * 0.2;
   const draw = () => { c.fill(); c.stroke(); };
   if (k === 'basic') { c.beginPath(); c.arc(x, y, r * 0.78, 0, TAU); draw(); }
   else if (k === 'swarm') { poly(c, x, y, r * 0.62, 3, Math.PI / 2); draw(); }
@@ -245,9 +253,9 @@ function enemy(c, k, x, y, r, flash) {
   else if (k === 'jammer') { poly(c, x, y, r * 0.95, 5, -Math.PI / 2); draw(); c.fillStyle = ON; c.fillRect(x - r * 0.55, y - r * 0.14, r * 1.1, r * 0.34); }
   else {
     // bosses share a body; the red mark shows which one it is
-    poly(c, x, y, r * 1.5, 8, Math.PI / 8); draw(); c.fillStyle = '#F0503C';
+    poly(c, x, y, r * 1.5, 8, Math.PI / 8); draw(); c.fillStyle = MARK;
     if (k === 'cleave') { for (const q of [-1, 1]) { c.beginPath(); c.arc(x + q * r * 0.16, y, r * 0.72, q < 0 ? Math.PI / 2 : -Math.PI / 2, q < 0 ? Math.PI * 1.5 : Math.PI / 2); c.fill(); } }
-    else if (k === 'bulwark') { poly(c, x, y, r * 0.78, 6, 0); c.fill(); c.fillStyle = INK; poly(c, x, y, r * 0.4, 6, 0); c.fill(); }
+    else if (k === 'bulwark') { poly(c, x, y, r * 0.78, 6, 0); c.fill(); c.fillStyle = FOE; poly(c, x, y, r * 0.4, 6, 0); c.fill(); }
     else if (k === 'brood') { for (let i = 0; i < 3; i++) { const a = Math.PI / 2 + i * TAU / 3; poly(c, x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.5, r * 0.4, 3, Math.PI / 2); c.fill(); } }
     else if (k === 'furnace') { for (const q of [0.45, -0.05, -0.55]) { poly(c, x, y + r * q, r * 0.5, 3, Math.PI / 2); c.fill(); } }
     else if (k === 'mirror') { for (const q of [-1, 1]) { poly(c, x + q * r * 0.45, y, r * 0.52, 3, q > 0 ? 0 : Math.PI); c.fill(); } }
@@ -717,7 +725,7 @@ function finale() {
   if (o.win) {
     const ahead = s.ch && s.ch.target && s.ch.waves * 100 > s.ch.target;
     for (let i = 0; i < Core.rowsOf(s) * COLS; i++) if (s.board[i]) later((i % COLS) * 0.06 + Math.floor(i / COLS) * 0.04 + 0.1, () => { vis[i].vy -= calm ? 0 : 330; kicked(i, -3); });
-    say(o.boss ? 'Boss down' : 'Wave cleared', s.ch ? `${tally(s.ch.waves * 100)} held${ahead ? ". You're ahead!" : ''}` : `+${fmt(o.earned)} energy${o.shards ? `  +${o.shards} shard${o.shards > 1 ? 's' : ''}` : ''}`, o.boss ? FILL.hex : '#0E7E57', o.boss ? 1.7 : 1.25);
+    say(o.boss ? 'Boss down' : 'Wave cleared', s.ch ? `${tally(s.ch.waves * 100)} held${ahead ? ". You're ahead!" : ''}` : `+${fmt(o.earned)} energy${o.shards ? `  +${o.shards} shard${o.shards > 1 ? 's' : ''}` : ''}`, o.boss ? FILL.hex : GOOD, o.boss ? 1.7 : 1.25);
     const shown = banner;
     if (!s.ch) saved.then(ok => { if (ok) shown.sub += '  ·  Saved'; else toast("Couldn't save. This browser is blocking storage."); });
     Snd.mode('off'); sfx('clear', o.boss);
@@ -1068,9 +1076,9 @@ function drawLook(c, t) {
   c.width = 300; c.height = 190; const g = c.getContext('2d'), tile = (x, y, w, h, r, col) => { g.fillStyle = col; g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); };
   g.fillStyle = t.bg; g.fillRect(0, 0, 300, 190);
   for (let i = 0; i < 4; i++) { tile(14 + i * 69, 14, 64, 66, 10, t.lane); tile(14 + i * 69, 104, 64, 66, 12, t.cell); }
-  g.fillStyle = t.ink; for (const [x, y] of [[46, 44], [253, 56]]) { g.beginPath(); g.arc(x, y, 12, 0, TAU); g.fill(); }
+  g.fillStyle = t.foe || t.ink; for (const [x, y] of [[46, 44], [253, 56]]) { g.beginPath(); g.arc(x, y, 12, 0, TAU); g.fill(); }
   tile(14, 88, 272, 8, 4, t.ink);
-  [['tri', 3], ['circ', 5], ['dia', 2], ['sq', 4]].forEach(([k, l], i) => piece(g, { t: k, l }, 46 + i * 69, 138, 18));
+  shade(t); [['tri', 3], ['circ', 5], ['dia', 2], ['sq', 4]].forEach(([k, l], i) => piece(g, { t: k, l }, 46 + i * 69, 138, 18)); shade(THEMES[s.theme] || THEMES.day);
 }
 
 /* ---------- difficulty ---------- */

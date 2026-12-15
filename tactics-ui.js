@@ -193,7 +193,7 @@ const TX = (() => {
   function confetti() { const r = el('tx').getBoundingClientRect(); for (let i = 0; i < 18; i++) { const k = KINDS[i % KINDS.length]; parts.push({ x: r.width / 2, y: box.y + box.size / 2, vx: (Math.random() - 0.5) * 420, vy: -120 - Math.random() * 300, t: 0, life: 1.2, c: FILL[k], r: 3 + Math.random() * 3, fall: 1 }); } }
   function shape(p, x, y, r, mine) {
     if (mine) piece(c, { t: p.t, l: 1 }, x, y, r, false);
-    else { path(c, p.t, x, y, r); c.lineJoin = 'round'; c.fillStyle = INK; c.strokeStyle = INK; c.lineWidth = r * 0.3; c.stroke(); c.fill(); path(c, p.t, x, y, r * 0.86); c.strokeStyle = FILL[p.t]; c.lineWidth = r * 0.16; c.stroke(); }
+    else { path(c, p.t, x, y, r); c.lineJoin = 'round'; c.fillStyle = FOE; c.strokeStyle = FOE; c.lineWidth = r * 0.3; c.stroke(); c.fill(); path(c, p.t, x, y, r * 0.86); c.strokeStyle = FILL[p.t]; c.lineWidth = r * 0.16; c.stroke(); }
     if (p.t === 'sq') { c.beginPath(); c.arc(x, y, r * 0.22, 0, TAU); c.fillStyle = mine ? '#fff' : FILL.sq; c.fill(); } // the core
     if (p.frozen) { c.save(); c.translate(x, y); c.strokeStyle = BLUE; c.lineWidth = r * 0.12; c.lineCap = 'round'; c.beginPath(); for (let k = 0; k < 3; k++) { const a = k * Math.PI / 3; c.moveTo(Math.cos(a) * r * 0.9, Math.sin(a) * r * 0.9); c.lineTo(-Math.cos(a) * r * 0.9, -Math.sin(a) * r * 0.9); } c.globalAlpha = 0.8; c.stroke(); c.restore(); }
   }
