@@ -1,7 +1,7 @@
 'use strict';
 /* Game rules only: no drawing, no DOM. Shared by the app and tools/simulate.js. */
 const Core = (() => {
-  const VERSION = '2.8'; // set by tools/release.js; must match ui.js
+  const VERSION = '2.9'; // set by tools/release.js; must match ui.js
   const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 50, EVOLVE = 10, STAGES = 4;
 
   const TYPES = {
@@ -155,6 +155,7 @@ const Core = (() => {
     golds: { name: 'Star catcher', tiers: [1, 8, 25], text: n => n === 1 ? 'Catch a golden star' : `Catch ${n} golden stars`, at: s => s.stats.golds },
     fused: { name: 'Alchemist', tiers: [1, 3, 8], text: n => n === 1 ? 'Fuse two different shapes' : `Make ${n} fusions`, at: s => s.stats.fused },
     duels: { name: 'Rival', tiers: [1, 3, 10], text: n => n === 1 ? "Beat a friend's challenge" : `Beat ${n} different challenges`, at: s => s.stats.duels.length },
+    tactics: { name: 'Tactician', tiers: [1, 10, 40], text: n => n === 1 ? 'Beat the computer at Tactics' : `Beat the computer at Tactics ${n} times`, at: s => s.stats.tx || 0 },
     daily: { name: 'Regular', tiers: [3, 7, 30], text: n => `Play the daily puzzle ${n} days in a row`, at: s => (s.daily || {}).most || 0 },
   };
   // Where one achievement stands: the tier being worked on, how far along it is, and whether it can be claimed.

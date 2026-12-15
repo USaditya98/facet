@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '2.8'; // set by tools/release.js, together with version.json
+const VERSION = '2.9'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -979,6 +979,8 @@ const GLYPH = {
   update: 'M20 11a8 8 0 0 0-14.3-4L4 9M4 4v5h5M4 13a8 8 0 0 0 14.3 4L20 15M20 20v-5h-5',
   trash: 'M4.500 6.500h15M9.500 6.500V4h5v2.500M6.500 6.500l1 14h9l1-14M10.300 10.500v6M13.700 10.500v6',
   home: 'M4 11l8-7 8 7v9.500h-5.500V14h-5v6.500H4z',
+  tactics: 'M4 4h16v16H4zM4 12h16M12 4v16M4 4h8v8H4zM12 12h8v8h-8z',
+  help: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM9.500 9.500a2.500 2.500 0 1 1 3.500 2.300c-.7.3-1 .9-1 1.700M12 17h.01',
   go: 'M9.500 5.500l6.500 6.500-6.500 6.500',
 };
 const glyph = k => `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPH[k]}"/></svg>`;
@@ -1255,6 +1257,7 @@ async function sendDuel() {
 }
 // Returns true if a challenge link was opened.
 function openLink() {
+  if (location.hash.startsWith('#t=') && typeof TX !== 'undefined') { if (battle) { toast('Tactics move received. Finish this wave to see it.'); return true; } return TX.link(); }
   const m = /^#c=([0-9a-z-]{1,400})$/.exec(location.hash) || (location.hash.startsWith('#c=') ? [0, ''] : null);
   if (m) { waiting = m[1]; history.replaceState(null, '', location.pathname + location.search); }
   if (location.hash === '#daily') { waiting = 'daily'; history.replaceState(null, '', location.pathname + location.search); }
@@ -1304,7 +1307,7 @@ function menu() {
   if (s.ch) return show(`${bar('Challenge', `You: ${tally(s.ch.waves * 100)}${s.ch.target ? `. Friend: ${tally(s.ch.target)}` : ''}`)}
     <div class="ups">${row('update', 'Start again', `data-duel="${duel.code}"`)}${sound}${row('home', 'Back to my game', 'data-do="leaveDuel"')}</div>`, 'sheet');
   show(`${bar('Facet', `Furthest: ${place(s.top)}`)}<div class="ups">
-    ${s.top < 8 ? '' : row('daily', 'Daily puzzle', 'data-do="dailyIntro"', dailyOpen() ? '<mark>New</mark>' : s.daily && s.daily.day >= today() - 1 && s.daily.streak > 1 ? `${s.daily.streak}-day streak` : 'Done today')}${s.top < 8 ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Your perks', 'data-do="perkList"', `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${s.top < 1 ? '' : row('gauge', 'Difficulty', battle ? 'disabled' : 'data-do="difficulty"', (Core.MODES[s.mode] || Core.MODES.normal).name)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${sound}
+    ${s.top < 3 ? '' : row('tactics', 'Tactics', 'data-do="tactics"', 'Shapes on a chessboard')}${s.top < 8 ? '' : row('daily', 'Daily puzzle', 'data-do="dailyIntro"', dailyOpen() ? '<mark>New</mark>' : s.daily && s.daily.day >= today() - 1 && s.daily.streak > 1 ? `${s.daily.streak}-day streak` : 'Done today')}${s.top < 8 ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Your perks', 'data-do="perkList"', `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${s.top < 1 ? '' : row('gauge', 'Difficulty', battle ? 'disabled' : 'data-do="difficulty"', (Core.MODES[s.mode] || Core.MODES.normal).name)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${sound}
     ${canInstall() ? row('install', 'Install app', 'data-do="install"') : ''}${newer ? row('update', 'Update now', 'data-do="update"', 'New version') : row('update', 'Check for updates', 'data-do="check"', VERSION)}</div>
     <p class="hint">Saved on this device after every wave.</p>`, 'sheet');
 }

@@ -173,3 +173,23 @@ button.mode{animation:none}
 .recipe i{font-style:normal;font-size:26px;font-weight:800;color:var(--soft)}
 .card p.say{font-size:16px;color:var(--ink);margin:14px 6px 0}
 .sheet .stack{margin-top:14px}
+
+/* Tactics */
+#tx{position:absolute;inset:0;background:var(--bg);z-index:5;display:grid;grid-template-rows:auto 1fr auto}
+#txBoard{position:absolute;inset:0;touch-action:none}
+#txTop{position:relative;display:grid;grid-template-columns:52px 1fr 52px;gap:8px;align-items:center;padding:calc(env(safe-area-inset-top) + 10px) 12px 6px;pointer-events:none}
+#txTop button{pointer-events:auto;display:grid;place-items:center}
+#txTop svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+#txTop div{text-align:center;display:grid}
+#txTop b{font-size:18px;font-weight:800}
+#txTop span{font-size:15px;color:var(--soft);min-height:20px}
+#txLow{grid-row:3;position:relative;padding:6px 14px calc(env(safe-area-inset-bottom) + 12px);display:grid;gap:8px;pointer-events:none}
+#txLow p{font-size:15px;line-height:1.4;color:var(--soft);min-height:63px}
+#txLow p b{color:var(--ink);display:block}
+#txLow p em{font-style:normal;color:var(--ink)}
+#txLow div{display:flex;gap:8px}
+#txLow button{pointer-events:auto;flex:1}
+#txMine.on{background:#D6488C;color:#fff;font-weight:700}
+#txCover{position:absolute;inset:0;z-index:2;background:var(--bg);display:grid;place-content:center;gap:8px;text-align:center;border-radius:0}
+#txCover b{font-size:30px;font-weight:800}
+#txCover span{font-size:16px;color:var(--soft)}
