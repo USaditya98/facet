@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '2.6'; // set by tools/release.js, together with version.json
+const VERSION = '2.7'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -71,9 +71,10 @@ async function diskLoad(key) {
 // Battles are never saved half-way; reopening mid-battle returns you to the planning step.
 // Resolves to true once the save is safely stored.
 async function store() {
-  if (!ready || s.ch || battle && !battle.over) return false; // a challenge never touches your save
-  s.seen = Date.now(); s.rev = (s.rev || 0) + 1; // the higher rev is the newer copy
-  const text = JSON.stringify(s); let quick = false;
+  const own = s.ch ? base : s; // a challenge never touches your save, but your own game can still be saved during one
+  if (!ready || !own || !s.ch && battle && !battle.over) return false;
+  own.seen = Date.now(); own.rev = (own.rev || 0) + 1; // the higher rev is the newer copy
+  const text = JSON.stringify(own); let quick = false;
   try { localStorage.setItem(KEY, text); quick = true; } catch { /* storage blocked */ }
   return await diskSave(JSON.parse(text)) || quick;
 }
@@ -926,6 +927,7 @@ const GLYPH = {
   perks: 'M12 3l8.500 5v8L12 21l-8.500-5V8zM12 8.500v7M8.500 12h7',
   pure: 'M12 4.500 20.500 19h-17z',
   few: 'M4 4h16v16H4zM8.500 8.500v.01M15.500 8.500v.01M12 12v.01M8.500 15.500v.01M15.500 15.500v.01',
+  daily: 'M4 6.500h16V20H4zM4 10.500h16M8 3.500v5M16 3.500v5M8.500 15l2 2 4-4',
   duels: 'M21 3 10.500 13.500M21 3l-6.600 18-3.900-7.500L3 9.600z',
   fused: 'M8 15.500a5.500 5.500 0 1 0 0-11 5.500 5.500 0 0 0 0 11zM16 19.500a5.500 5.500 0 1 0 0-11 5.500 5.500 0 0 0 0 11z',
   // perks
@@ -1028,7 +1030,7 @@ function claim(k) {
 // Say so once when something new can be claimed. Whatever was already waiting at start-up only shows the dot.
 function noticeMedals() {
   const now = s.top < 3 ? [] : Core.readyMedals(s);
-  $('menuDot').hidden = !now.length;
+  $('menuDot').hidden = !now.length && !(ready && !s.ch && dailyOpen());
   if (s.ch || !ready) return;
   const fresh = told && now.filter(k => !told.has(k + Core.medal(s, k).tier));
   if (fresh && fresh.length && $('modal').hidden) { toast(`Achievement: ${Core.MEDALS[fresh[0]].name}. Claim it in the menu.`); tone(784, 0.2, 'triangle', 0.08, 1175, 0.25); }
@@ -1193,9 +1195,9 @@ function challengeIntro() {
     <p>Then send the link. Your friend gets the same board and the same waves. Your own game isn't affected.</p>
     <div class="stack"><button class="primary" data-duel="${code}">Start</button><button data-do="close">Not now</button></div>`);
 }
-function enterDuel(code) {
+function enterDuel(code, day = 0) {
   const st = Core.readChallenge(code); if (!st) return toast('That challenge link is broken or from another version');
-  if (!duel || duel.code !== code) duel = { code, target: st.ch.target, best: -1 };
+  if (!duel || duel.code !== code) duel = { code, target: st.ch.target, best: -1, day };
   if (!base) { store(); base = s; }
   st.sound = base.sound; s = st; newScene(); close();
 }
@@ -1204,6 +1206,7 @@ function leaveDuel() {
   base.sound = s.sound; s = base; base = duel = null; newScene(); close(); store(); welcome();
 }
 function duelOver() {
+  if (duel.day) return dailyOver();
   const got = Core.score(s.ch), t = duel.target, first = duel.best < 0;
   duel.best = Math.max(duel.best, got);
   if (t && got > t && !base.stats.duels.includes(duel.code.slice(-40))) base.stats.duels = [...base.stats.duels, duel.code.slice(-40)].slice(-10); // each challenge counts once
@@ -1212,6 +1215,31 @@ function duelOver() {
   show(`<h2>${title}</h2>${t ? `<p>You held <b>${tally(got)}</b>. Your friend held <b>${tally(t)}</b>.</p>` : '<p>Send the link and see if a friend can do better with the same board.</p>'}
     ${!first && duel.best > got ? `<p>Your best is ${tally(duel.best)}.</p>` : ''}
     <div class="stack"><button class="primary" data-do="sendDuel">${t ? 'Send my score' : 'Send challenge'}</button><button data-duel="${duel.code}">Try again</button><button data-do="leaveDuel">Back to my game</button></div>`);
+}
+/* ---------- daily puzzle ---------- */
+const today = () => Core.dayNumber();
+const dailyOpen = () => !!base || s.top >= 8 ? !Core.dailyDone(base || s, today()) : false;
+function dailyIntro() {
+  const day = today(), own = base || s, d = Core.dailyDone(own, day) ? own.daily : null, st = Core.readChallenge(Core.dailyOf(day)), streak = own.daily && own.daily.day >= day - 1 ? own.daily.streak : 0;
+  show(`${bar(`Daily puzzle #${day}`, `Starts at ${place(st.w)}`)}<p>Everyone gets this board today. Move and merge the shapes, then hold as many waves as you can. The wall isn't repaired and you can't buy shapes.</p>${miniBoard(Core.dailyOf(day))}
+    <p>${d ? `Your best today: <b>${tally(Math.max(0, d.best))}</b>. ` : ''}${streak ? `Streak: <b>${streak} day${streak > 1 ? 's' : ''}</b>.` : 'Play every day to build a streak. Each day pays shards, more the longer the streak.'}</p>
+    <div class="stack"><button class="primary" data-daily="${day}">${d ? 'Try again' : 'Start'}</button><button data-do="close">Not now</button></div>`, 'sheet');
+}
+function dailyOver() {
+  const got = Core.score(s.ch), day = duel.day, r = Core.recordDaily(base, day, got); duel.best = Math.max(duel.best, got); store();
+  if (r && r.first) for (let i = 0; i < 4; i++) later(i * 0.15, () => shards(60 + i * 93, L.top + 90, 20, 1.4, KINDS.map(k => FILL[k])));
+  show(`<h2>You held ${tally(got)}</h2>${r ? `<p>${r.first ? `Daily puzzle #${day} done. Streak: <b>${r.streak} day${r.streak > 1 ? 's' : ''}</b>, +${r.pay} shards.` : r.better ? 'A new best for today!' : `Your best today is ${tally(r.best)}.`}</p>` : ''}
+    <p class="hint">A new puzzle comes at midnight.</p>
+    <div class="stack"><button class="primary" data-do="shareDaily">Share my score</button><button data-daily="${day}">Try again</button><button data-do="leaveDuel">Back to my game</button></div>`);
+}
+async function shareDaily() {
+  const day = duel.day, best = Math.max(0, duel.best), w = Math.floor(best / 100), own = base || s, streak = own.daily && own.daily.day === day ? own.daily.streak : 1;
+  const bar_ = '🟩'.repeat(Math.min(w, 12)) + (w > 12 ? `+${w - 12}` : '') + (best % 100 ? '🟨' : '🟥');
+  const text = `Facet daily #${day}: I held ${tally(best)}\n${bar_}${streak > 1 ? `\n🔥 ${streak}-day streak` : ''}`, url = location.origin + location.pathname + '#daily';
+  try {
+    if (navigator.share) await navigator.share({ title: 'Facet daily puzzle', text, url });
+    else { await navigator.clipboard.writeText(`${text}\n${url}`); toast('Score copied'); }
+  } catch (e) { if (e.name !== 'AbortError') show(`<h2>Copy this</h2><p class="link">${text.replace(/\n/g, '<br>')}<br>${url}</p><div class="stack"><button class="primary" data-do="duelBack">Done</button></div>`); }
 }
 async function sendDuel() {
   const st = Core.readChallenge(duel.code), url = location.origin + location.pathname + '#c=' + Core.packChallenge(st, st.w, Math.max(0, duel.best));
@@ -1225,8 +1253,10 @@ async function sendDuel() {
 function openLink() {
   const m = /^#c=([0-9a-z-]{1,400})$/.exec(location.hash) || (location.hash.startsWith('#c=') ? [0, ''] : null);
   if (m) { waiting = m[1]; history.replaceState(null, '', location.pathname + location.search); }
+  if (location.hash === '#daily') { waiting = 'daily'; history.replaceState(null, '', location.pathname + location.search); }
   if (waiting === null) return false;
   if (battle) { toast('Challenge received. Finish this wave to see it.'); return true; }
+  if (waiting === 'daily') { waiting = null; dailyIntro(); return true; }
   const code = waiting, st = Core.readChallenge(code); waiting = null;
   if (!st) { toast('That challenge link is broken or from another version'); return false; }
   show(`<h2>A friend challenged you</h2><p>They held <b>${tally(st.ch.target)}</b> with this board, starting from ${place(st.w)}. Rearrange it and do better.</p>${miniBoard(code)}
@@ -1265,10 +1295,12 @@ function upgrades(bought) {
 function menu() {
   const row = (icon, label, act, note = '') => `<button class="item" ${act}>${glyph(icon)}<b>${label}</b><span>${note}</span></button>`;
   const sound = row(s.sound ? 'sound' : 'mute', 'Sound', 'data-do="sound"', s.sound ? 'On' : 'Off');
+  if (s.ch && duel && duel.day) return show(`${bar(`Daily puzzle #${duel.day}`, `You: ${tally(s.ch.waves * 100)}`)}
+    <div class="ups">${row('update', 'Start again', `data-daily="${duel.day}"`)}${sound}${row('home', 'Back to my game', 'data-do="leaveDuel"')}</div>`, 'sheet');
   if (s.ch) return show(`${bar('Challenge', `You: ${tally(s.ch.waves * 100)}${s.ch.target ? `. Friend: ${tally(s.ch.target)}` : ''}`)}
     <div class="ups">${row('update', 'Start again', `data-duel="${duel.code}"`)}${sound}${row('home', 'Back to my game', 'data-do="leaveDuel"')}</div>`, 'sheet');
   show(`${bar('Facet', `Furthest: ${place(s.top)}`)}<div class="ups">
-    ${s.top < 8 ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Your perks', 'data-do="perkList"', `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${s.top < 1 ? '' : row('gauge', 'Difficulty', battle ? 'disabled' : 'data-do="difficulty"', (Core.MODES[s.mode] || Core.MODES.normal).name)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${sound}
+    ${s.top < 8 ? '' : row('daily', 'Daily puzzle', 'data-do="dailyIntro"', dailyOpen() ? '<mark>New</mark>' : s.daily && s.daily.day >= today() - 1 && s.daily.streak > 1 ? `${s.daily.streak}-day streak` : 'Done today')}${s.top < 8 ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Your perks', 'data-do="perkList"', `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${s.top < 1 ? '' : row('gauge', 'Difficulty', battle ? 'disabled' : 'data-do="difficulty"', (Core.MODES[s.mode] || Core.MODES.normal).name)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${sound}
     ${canInstall() ? row('install', 'Install app', 'data-do="install"') : ''}${newer ? row('update', 'Update now', 'data-do="update"', 'New version') : row('update', 'Check for updates', 'data-do="check"', VERSION)}</div>
     <p class="hint">Saved on this device after every wave.</p>`, 'sheet');
 }
@@ -1280,7 +1312,7 @@ function guide() {
     <h3>Bosses</h3><p class="hint">One ends each sector. They switch columns, and one breach ends the wave.</p><div class="ups">${Object.entries(Core.BOSSES).map(entry).join('')}</div>`, 'sheet');
 }
 const DO = {
-  close, upgrades: () => upgrades(), achievements: () => achievements(), themes, statsPage, difficulty, fuseYes, fuseSwap: () => { const q = fusing; close(); tryDrop({ cell: q.from }, q.to, null, true); }, relax: () => pickMode('relaxed'), guide, choosePerk, perkList, update, challengeIntro, leaveDuel, sendDuel, duelBack: () => duelOver(),
+  close, dailyIntro, shareDaily, upgrades: () => upgrades(), achievements: () => achievements(), themes, statsPage, difficulty, fuseYes, fuseSwap: () => { const q = fusing; close(); tryDrop({ cell: q.from }, q.to, null, true); }, relax: () => pickMode('relaxed'), guide, choosePerk, perkList, update, challengeIntro, leaveDuel, sendDuel, duelBack: () => duelOver(),
   async check() { const r = await checkUpdate(); if (r === null) toast("Couldn't check. Are you online?"); else if (r) menu(); else toast('You have the latest version'); },
   sound() { s.sound = !s.sound; wake(); store(); menu(); },
   wipe() { show('<h2>Start over?</h2><p>This erases your board, shards, upgrades, perks and achievements for good.</p><div class="stack"><button class="primary" data-do="close">Keep my progress</button><button data-do="wipeYes">Erase everything</button></div>'); },
@@ -1300,6 +1332,7 @@ $('modal').addEventListener('click', e => {
   else if (b.dataset.theme) pickTheme(b.dataset.theme);
   else if (b.dataset.mode) pickMode(b.dataset.mode);
   else if (b.dataset.duel) enterDuel(b.dataset.duel);
+  else if (b.dataset.daily) enterDuel(Core.dailyOf(+b.dataset.daily), +b.dataset.daily);
   else if (b.dataset.up && Core.buyUpgrade(s, b.dataset.up)) { tone(523, 0.3, 'triangle', 0.14, 1046); buzz(15); store(); layout(); refresh(); upgrades(b.dataset.up); }
   else if (b.dataset.do) DO[b.dataset.do]();
 });

@@ -1,7 +1,7 @@
 'use strict';
 /* Game rules only: no drawing, no DOM. Shared by the app and tools/simulate.js. */
 const Core = (() => {
-  const VERSION = '2.6'; // set by tools/release.js; must match ui.js
+  const VERSION = '2.7'; // set by tools/release.js; must match ui.js
   const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 50, EVOLVE = 10, STAGES = 4;
 
   const TYPES = {
@@ -155,6 +155,7 @@ const Core = (() => {
     golds: { name: 'Star catcher', tiers: [1, 8, 25], text: n => n === 1 ? 'Catch a golden star' : `Catch ${n} golden stars`, at: s => s.stats.golds },
     fused: { name: 'Alchemist', tiers: [1, 3, 8], text: n => n === 1 ? 'Fuse two different shapes' : `Make ${n} fusions`, at: s => s.stats.fused },
     duels: { name: 'Rival', tiers: [1, 3, 10], text: n => n === 1 ? "Beat a friend's challenge" : `Beat ${n} different challenges`, at: s => s.stats.duels.length },
+    daily: { name: 'Regular', tiers: [3, 7, 30], text: n => `Play the daily puzzle ${n} days in a row`, at: s => (s.daily || {}).most || 0 },
   };
   // Where one achievement stands: the tier being worked on, how far along it is, and whether it can be claimed.
   function medal(s, k) {
@@ -697,6 +698,34 @@ const Core = (() => {
     return Object.assign(s, { w, top: w, hp: maxHp(s), energy: 0, offers: [], perks: P.filter((_, i) => Math.floor(bits / 2 ** i) % 2), ch: { from: w, target: points, waves: 0, part: 0 } });
   }
 
+  // The daily puzzle: the same board for everyone on a given day, built from the day's number. Played like a friend challenge.
+  const DAY0 = Date.UTC(2026, 11, 15), DAILY_LV = 4;
+  const dayNumber = (now = new Date()) => Math.floor((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - DAY0) / 864e5) + 1;
+  function dailyOf(day) {
+    const rand = mulberry(day * 7919 + 13), pick = a => a[Math.floor(rand() * a.length)], s = newGame();
+    const w = 8 * (1 + Math.floor(rand() * 7)) + Math.floor(rand() * 7); // sectors 2 to 8, never a boss wave first
+    s.w = s.top = w; Object.assign(s.up, { power: Math.floor(w / 6), crit: Math.min(UPGRADES.crit.max, Math.floor(w / 16)), core: Math.min(UPGRADES.core.max, Math.floor(w / 12)), rows: 1 });
+    for (let i = Math.min(4, Math.floor(w / 8)); i > 0; i--) { const q = perkPool(s); if (q.length) s.perks.push(pick(q)); }
+    const kinds = unlocked(s), fighters = kinds.filter(k => TYPES[k].dmg), top = Math.round(0.47 * w) + 1 + DAILY_LV, cells = [...Array(rowsOf(s) * COLS).keys()];
+    for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
+    const n = 7 + Math.floor(rand() * 4);
+    for (let i = 0; i < n; i++) {
+      const t = i < 3 ? pick(fighters) : pick(kinds), l = Math.max(1, top - Math.floor(rand() * 5)), f = Array.from({ length: stagesAt(l) }, () => pick(['a', 'b', 'c'])).join('');
+      s.board[cells[i]] = f ? { t, l, f } : { t, l };
+    }
+    return packChallenge(s, w, 0);
+  }
+  // Records a finished daily run in your own save. The first run each day keeps the streak going and pays shards.
+  function recordDaily(s, day, got) {
+    if (s.daily && s.daily.day > day) return null; // a run started before midnight, finished after a newer day was played
+    const d = s.daily = { day: 0, best: -1, streak: 0, most: 0, played: 0, ...s.daily }, first = d.day !== day;
+    if (first) { d.streak = d.day === day - 1 ? d.streak + 1 : 1; d.day = day; d.best = -1; d.played++; d.most = Math.max(d.most, d.streak); }
+    const better = got > d.best; d.best = Math.max(d.best, got);
+    const pay = first ? 2 + Math.min(3, d.streak - 1) : 0; s.shards += pay;
+    return { first, better, pay, streak: d.streak, best: d.best };
+  }
+  const dailyDone = (s, day) => !!s.daily && s.daily.day === day;
+
   const awayHours = s => 4 + s.up.night * 2;
   function collectAway(s, now = Date.now()) {
     const min = Math.min(awayHours(s) * 60, (now - s.seen) / 60000);
@@ -707,7 +736,7 @@ const Core = (() => {
     return { energy, min: Math.floor(min) };
   }
 
-  return { VERSION, MODES, modeOf, MEDALS, medal, readyMedals, claimMedal, EVOLVE, STAGES, FORMS, form, stage, stagesAt, powersOf, mods, upgradeSave, canEvolve, evolve, FUSE, fused, fusionOf, fuse, growth, supports, score, packChallenge, readChallenge, COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, BOSSES, SHIELD, bossOf, introduces, UPGRADES, PERKS, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
+  return { VERSION, dayNumber, dailyOf, recordDaily, dailyDone, MODES, modeOf, MEDALS, medal, readyMedals, claimMedal, EVOLVE, STAGES, FORMS, form, stage, stagesAt, powersOf, mods, upgradeSave, canEvolve, evolve, FUSE, fused, fusionOf, fuse, growth, supports, score, packChallenge, readChallenge, COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, BOSSES, SHIELD, bossOf, introduces, UPGRADES, PERKS, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
     fillOffers, reroll, same, drop, sell, sellValue, neighbours, boost, damage, earnMult, buyUpgrade, wave, startBattle, step, collectAway, awayHours };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
