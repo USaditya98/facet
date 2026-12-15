@@ -1,9 +1,11 @@
+/* Manrope, built in so the game looks the same on every device. SIL Open Font License: fonts/OFL.txt */
+@font-face{font-family:'Facet Sans';src:url(fonts/manrope.woff2) format('woff2');font-weight:500 800;font-style:normal;font-display:swap}
 :root{--bg:#DCE4EF;--ink:#1B2236;--soft:#56607A;--on:#fff;--card:#fff;--line:#B9C5D6;--mute:#C9D3E1;--edge:#CBD5E3}
 *{box-sizing:border-box;margin:0;-webkit-tap-highlight-color:transparent}
 [hidden]{display:none!important}
 html,body{height:100%;overflow:hidden;overscroll-behavior:none}
 body{background:var(--edge);color:var(--ink);display:grid;place-items:center;user-select:none;-webkit-user-select:none;
-  font-family:"Avenir Next",Avenir,"Segoe UI Variable Display","Segoe UI",Roboto,system-ui,sans-serif;font-weight:600}
+  font-family:"Facet Sans","Avenir Next",Avenir,"Segoe UI Variable Display","Segoe UI",Roboto,system-ui,sans-serif;font-weight:600}
 #stage{position:relative;width:min(100vw,64vh);width:min(100vw,64dvh);height:100vh;height:100dvh;overflow:hidden;background:var(--bg)}
 @media (max-aspect-ratio:2/3){#stage{width:100vw}}
 /* wide windows: board column on the left, side panel on the right (see layout() in ui.js) */
@@ -209,3 +211,46 @@ button.mode{animation:none}
 #tx.txwide #txLow button{flex:none;min-height:52px}
 #tx.txwide #txLow p{min-height:0}
 .wide>footer button.primary{font-size:17px}
+/* title screen */
+#title{position:absolute;inset:0;z-index:6;background:var(--bg);display:grid;grid-template-rows:minmax(0,1fr) auto;animation:appear .35s ease-out}
+#title.out{animation:leave .34s ease-in forwards;pointer-events:none}
+@keyframes appear{from{opacity:0}}
+@keyframes leave{to{opacity:0;transform:scale(1.05)}}
+#logo{position:relative;inset:auto;grid-row:1;width:100%;height:100%;min-height:0;touch-action:auto}
+#titleBody{grid-row:2;display:grid;gap:10px;width:100%;max-width:420px;justify-self:center;text-align:center;padding:0 24px calc(env(safe-area-inset-bottom) + 18px)}
+#titleBody>*{animation:up .6s cubic-bezier(.25,1.3,.45,1) backwards}
+#titleBody>:nth-child(1){animation-delay:.55s}#titleBody>:nth-child(2){animation-delay:.65s}#titleBody>:nth-child(3){animation-delay:.78s}#titleBody>:nth-child(4){animation-delay:.86s}#titleBody>:nth-child(5){animation-delay:.94s}
+@keyframes up{from{opacity:0;transform:translateY(18px)}}
+#title h1{font-size:68px;font-weight:800;letter-spacing:-.045em;line-height:1}
+#title p{color:var(--soft);font-size:17px;margin:0 0 16px}
+#playBtn{min-height:66px;font-size:23px;display:grid;place-content:center;gap:1px;border-radius:18px}
+#playBtn small{color:inherit;opacity:.72;font-size:14px;font-weight:600}
+#titleMore{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:10px}
+#titleMore button{font-weight:700}
+#tDaily i{position:absolute;top:8px;right:10px;width:9px;height:9px;border-radius:50%;background:#F0503C}
+#titleLow{display:flex;justify-content:center;gap:4px;margin-top:2px}
+#titleLow button{background:none;min-height:44px;color:var(--soft);font-size:15px;padding:6px 14px}
+.titled #hand,.titled #coach,.titled #info{display:none!important}
+.wide #titleBody{zoom:var(--k)}
+@media (max-height:600px){#title h1{font-size:52px}#title p{margin-bottom:8px}#playBtn{min-height:56px}}
+/* settings */
+.set{display:grid;grid-template-columns:26px 74px 1fr 46px;gap:14px;align-items:center;min-height:58px;padding:6px 16px;background:var(--card);border-radius:16px}
+.set b{font-size:17px;font-weight:700}
+.set input{width:100%;min-width:0;accent-color:var(--ink);height:30px;margin:0;cursor:pointer}
+.set output{font-size:15px;color:var(--soft);text-align:right;font-variant-numeric:tabular-nums}
+.item b small{display:block;font-size:13px;font-weight:500;color:var(--soft)}
+.sw{width:46px;height:28px;border-radius:14px;background:var(--mute);position:relative;transition:background .2s}
+.sw::after{content:'';position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.25);transition:transform .26s cubic-bezier(.3,1.5,.5,1)}
+.sw.on{background:var(--ink)}
+.sw.on::after{transform:translateX(18px);background:var(--on)}
+/* closing dialogs leave smoothly; Tactics fades in */
+#modal.ghost{pointer-events:none;animation:unfade .22s ease-in forwards}
+#modal.ghost .card{animation:sink .22s ease-in forwards}
+#modal.ghost.sheet .card{animation:sheetout .24s ease-in forwards}
+@keyframes unfade{to{background:rgba(12,16,26,0)}}
+@keyframes sink{to{transform:translateY(28px) scale(.96);opacity:0}}
+@keyframes sheetout{to{transform:translateY(100%)}}
+#tx{animation:appear .25s ease-out}
+/* reduce motion, from the device or from Settings */
+.still *,.still *::before,.still *::after{animation:none!important;transition:none!important}
+#modal{z-index:7}#toast{z-index:8}

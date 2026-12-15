@@ -2,9 +2,9 @@
 // Same game code; index.html turns on their SDK and the portal switch (see portal.js). No service worker, app manifest or icons.
 const fs = require('fs'), path = require('path'), { execFileSync } = require('child_process');
 const root = path.join(__dirname, '..'), out = path.join(root, 'dist', 'crazygames'), zip = path.join(root, 'dist', 'facet-crazygames.zip');
-const FILES = ['style.css', 'portal.js', 'audio.js', 'core.js', 'ui.js', 'tactics.js', 'tactics-ui.js'];
+const FILES = ['style.css', 'portal.js', 'audio.js', 'core.js', 'ui.js', 'tactics.js', 'tactics-ui.js', 'fonts/manrope.woff2', 'fonts/OFL.txt'];
 fs.rmSync(out, { recursive: true, force: true }); fs.mkdirSync(out, { recursive: true });
-for (const f of FILES) fs.copyFileSync(path.join(root, f), path.join(out, f));
+for (const f of FILES) fs.mkdirSync(path.dirname(path.join(out, f)), { recursive: true }), fs.copyFileSync(path.join(root, f), path.join(out, f));
 let html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 html = html.replace(/\s*<meta (property|name)="(og|twitter):[^>]*>/g, '').replace(/\s*<link rel="(manifest|icon|apple-touch-icon)"[^>]*>/g, '').replace(/\s*<meta name="(apple-mobile-web-app-[a-z-]+|mobile-web-app-capable)"[^>]*>/g, '');
 const head = '<script src="https://sdk.crazygames.com/crazygames-sdk-v3.js"></script>\n<script>window.PORTAL = \'crazygames\';</script>\n';

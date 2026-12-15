@@ -3,7 +3,7 @@
    No sound files, so it adds nothing to download and works offline.
    Snd.mode('calm' | 'battle' | 'boss' | 'tactics' | 'off') picks the music; Snd.set(fx, music) are the two switches. */
 const Snd = (() => {
-  let ac = null, fxBus, musBus, noiseBuf, fxOn = true, musOn = true, want = 'calm', cur = null, busOn = false;
+  let ac = null, fxBus, musBus, noiseBuf, fxOn = true, musOn = true, want = 'calm', cur = null, musNow = -1, fxVol = 1, musVol = 1;
   let next = 0, step = 0, bar = 0, motif = [], timer = 0, shift = 0;
   const MUSIC_VOL = 0.32; // music sits under the effects
   const live = () => ac && ac.state === 'running';
@@ -27,7 +27,7 @@ const Snd = (() => {
   function init() {
     if (ac) { if (ac.state === 'suspended' && !document.hidden) ac.resume().catch(() => {}); return; }
     try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch { ac = null; return; }
-    ({ fx: fxBus, mus: musBus, noise: noiseBuf } = graph(ac));
+    ({ fx: fxBus, mus: musBus, noise: noiseBuf } = graph(ac)); fxBus.gain.value = fxVol;
     if (ac.state === 'suspended') ac.resume().catch(() => {});
     timer = setInterval(tick, 80);
   }
@@ -72,7 +72,7 @@ const Snd = (() => {
     noise(bus, t, len * 1.1, { vol: vol * 0.55, type: 'lowpass', f: 2400, to: 120, q: 0.5 });
   }
   const now = () => ac.currentTime + 0.005 + shift;
-  const fxReady = () => fxOn && !muted() && live();
+  const fxReady = () => fxOn && fxVol > 0 && !muted() && live();
 
   /* ---------- effects ---------- */
   // The old one-line beeps from ui.js, made softer and fuller: a quick fade-in, a twin a hair out of tune, harsh waves filtered.
@@ -203,8 +203,8 @@ const Snd = (() => {
   }
   function tick() {
     if (!live()) return;
-    const on = musOn && !muted() && want !== 'off';
-    if (on !== busOn) { busOn = on; musBus.gain.setTargetAtTime(on ? MUSIC_VOL : 0, ac.currentTime, on ? 0.3 : 0.12); }
+    const on = musOn && musVol > 0 && !muted() && want !== 'off', aim = on ? MUSIC_VOL * musVol : 0;
+    if (aim !== musNow) { musBus.gain.setTargetAtTime(aim, ac.currentTime, aim > musNow ? 0.3 : 0.12); musNow = aim; }
     if (!on) { if (musBus.gain.value < 0.01) cur = null; return; }
     if (cur !== want) { cur = want; step = 0; bar = 0; next = ac.currentTime + 0.06; }
     if (next < ac.currentTime - 0.1) next = ac.currentTime + 0.05; // the tab slept: skip ahead instead of piling notes up
@@ -227,6 +227,8 @@ const Snd = (() => {
   return {
     init, tone, FX: new Proxy(FX, { get: (o, k) => (...a) => { if (fxReady()) o[k](...a); } }), render, SONGS,
     set(fx, music) { fxOn = fx; musOn = music; if (ac) tick(); },
+    // 0 to 1 each, from the sliders in Settings
+    volume(fx, music) { fxVol = fx; musVol = music; if (ac) { fxBus.gain.setTargetAtTime(fx, ac.currentTime, 0.04); tick(); } },
     mode(m) { want = m; if (ac) tick(); },
     get playing() { return cur; },
     pause(hidden) { if (!ac) return; if (hidden) ac.suspend().catch(() => {}); else ac.resume().catch(() => {}); },

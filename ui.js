@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.3'; // set by tools/release.js, together with version.json
+const VERSION = '3.4'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -13,7 +13,7 @@ const TAU = Math.PI * 2, W = 400, DARK = '#1B2236';
 // except in Ink, which paints your shapes black and the enemies red (shapes: one colour for every shape, foe: enemy colour, mark: boss mark).
 const THEMES = {
   day: { name: 'Day', need: 0, bg: '#DCE4EF', ink: '#1B2236', soft: '#56607A', on: '#FFFFFF', card: '#FFFFFF', cell: '#F4F7FB', lane: '#E9EEF6', line: '#B9C5D6', mute: '#C9D3E1', edge: '#CBD5E3' },
-  ink: { name: 'Ink', need: 0, bg: '#FFFFFF', ink: '#000000', soft: '#555555', on: '#FFFFFF', card: '#FFFFFF', cell: '#F1F1F1', lane: '#FAFAFA', line: '#BDBDBD', mute: '#DCDCDC', edge: '#E2E2E2', shapes: '#000000', foe: '#E10600', mark: '#000000', good: '#000000' },
+  ink: { name: 'Ink', need: 0, bg: '#FFFFFF', ink: '#000000', soft: '#555555', on: '#FFFFFF', card: '#F2F2F2', cell: '#F1F1F1', lane: '#FAFAFA', line: '#BDBDBD', mute: '#DCDCDC', edge: '#E2E2E2', shapes: '#000000', foe: '#E10600', mark: '#000000', good: '#000000' },
   night: { name: 'Night', need: 3, bg: '#161B29', ink: '#E8ECF6', soft: '#A0ABC4', on: '#161B29', card: '#283047', cell: '#232A3E', lane: '#1C2234', line: '#48526E', mute: '#353E58', edge: '#0E121C' },
   paper: { name: 'Paper', need: 8, bg: '#ECE7DD', ink: '#2B2620', soft: '#6B6355', on: '#FFFFFF', card: '#FFFEFB', cell: '#F8F5EE', lane: '#F2EEE5', line: '#CCC3B2', mute: '#DAD3C5', edge: '#DFD8CA' },
   moss: { name: 'Moss', need: 14, bg: '#D5DED3', ink: '#1C2A20', soft: '#4C5D51', on: '#FFFFFF', card: '#FBFDFA', cell: '#EFF4ED', lane: '#E2E9E0', line: '#AFBFAE', mute: '#C3CFC1', edge: '#C6D1C4' },
@@ -39,7 +39,9 @@ function shade(t) {
 }
 paint('day'); shade(THEMES.day);
 const pair = t => (Core.TYPES[t].from || [t, t]).map(k => FILL[k]);
-const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sysCalm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+let calm = sysCalm;
+function prefs() { calm = sysCalm || !!s.still; document.body.classList.toggle('still', calm); }
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const COLS = Core.COLS;
 
@@ -98,10 +100,12 @@ function fmt(n) {
 // The sounds and music themselves are in audio.js. Browsers only allow sound after a tap, so every tap calls wake().
 let lastShot = 0;
 const musicOn = () => s.music ?? !!s.sound; // players who had turned sound off before music existed get no music either
-function wake() { Snd.set(!!s.sound, musicOn()); if (s.sound || musicOn()) Snd.init(); }
+// Volumes run 0 to 1. Saves from before the sliders start at 80% effects and 70% music, or silent if sound was off.
+const vol = k => s.vol && s.vol[k] != null ? s.vol[k] : k === 'fx' ? (s.sound ? 0.8 : 0) : (musicOn() ? 0.7 : 0);
+function wake() { Snd.volume(vol('fx'), vol('music')); Snd.set(!!s.sound, musicOn()); if (s.sound || musicOn()) Snd.init(); }
 const tone = (...a) => { if (s.sound) Snd.tone(...a); };
 const sfx = (k, ...a) => { if (s.sound) Snd.FX[k](...a); };
-const buzz = p => { if (s.sound && navigator.vibrate) navigator.vibrate(p); };
+const buzz = p => { if ((s.buzz ?? !!s.sound) && navigator.vibrate) navigator.vibrate(p); };
 
 /* ---------- state ---------- */
 const CELLS = COLS * Core.MAX_ROWS, CHIME = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24, 26, 28];
@@ -265,6 +269,8 @@ function enemy(c, k, x, y, r, flash) {
 }
 let fontName;
 const font = () => fontName || (fontName = getComputedStyle(document.body).fontFamily);
+// Canvas text waits for the built-in font; until it arrives the board uses the device's own.
+if (document.fonts) document.fonts.load('800 20px "Facet Sans"').catch(() => {});
 function box(x, y, w, h, r, fill) { cx.beginPath(); cx.roundRect(x, y, w, h, r); cx.fillStyle = fill; cx.fill(); }
 function words(t, x, y, size, color = INK, align = 'center', weight = 800) { cx.fillStyle = color; cx.textAlign = align; cx.textBaseline = 'middle'; cx.font = `${weight} ${size}px ${font()}`; cx.fillText(t, x, y); }
 
@@ -929,6 +935,9 @@ const GLYPH = {
   // achievements
   music: 'M9 17.500V6l10-2v11.500M9 17.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 15.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0z',
   musicOff: 'M9 17.500V6l10-2v11.500M9 17.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 15.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM3.500 3.500l17 17',
+  settings: 'M4 6.500h9M17 6.500h3M4 12h3M11 12h9M4 17.500h11M19 17.500h1M15 4.500v4M9 10v4M17 15.500v4',
+  vibrate: 'M8.500 4h7v16h-7zM5 8.500v7M19 8.500v7M2.500 10.500v3M21.500 10.500v3',
+  still: 'M3 12c2.200-4 3.800-4 6 0s3.800 4 6 0 3.800-4 6 0',
   palette: 'M12 20.500a8.500 8.500 0 1 1 8.500-8.500c0 2.500-1.800 3.300-3.600 3.300h-1.700a1.700 1.700 0 0 0-1.200 2.900c.7.800.3 2.300-2 2.300zM8 12.500v.01M9.800 8.500v.01M14.200 8.200v.01M17 11.500v.01',
   chart: 'M4 20h16M6.500 20v-6M12 20V5M17.500 20v-9.500',
   lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',
@@ -1324,7 +1333,14 @@ function show(html, kind = '') {
   }
   $('card').focus({ preventScroll: true });
 }
-function close() { $('modal').hidden = true; Portal.play(); refresh(); if (waiting !== null && !battle) openLink(); }
+function ghostOut() {
+  const m = $('modal'), g = m.cloneNode(true), from = m.querySelectorAll('canvas'), to = g.querySelectorAll('canvas');
+  g.querySelectorAll('[id]').forEach(e => e.removeAttribute('id')); g.classList.add('ghost'); g.setAttribute('aria-hidden', 'true'); g.inert = true;
+  to.forEach((c, i) => { try { c.getContext('2d').drawImage(from[i], 0, 0); } catch { /* nothing to copy */ } });
+  m.after(g); g.querySelector('.card').scrollTop = $('card').scrollTop;
+  setTimeout(() => g.remove(), 260);
+}
+function close() { if (!$('modal').hidden && !calm) ghostOut(); $('modal').hidden = true; Portal.play(); refresh(); if (waiting !== null && !battle) openLink(); }
 function upgrades(bought) {
   show(`${bar('Upgrades', 'Yours forever', `<div class="purse" aria-label="${fmt(s.shards)} shards">${glyph('gem')}<b>${fmt(s.shards)}</b></div>`)}
     <div class="ups">${Object.entries(Core.UPGRADES).map(([k, u]) => {
@@ -1334,15 +1350,43 @@ function upgrades(bought) {
 }
 function menu() {
   const row = (icon, label, act, note = '') => `<button class="item" ${act}>${glyph(icon)}<b>${label}</b><span>${note}</span></button>`;
-  const sound = row(s.sound ? 'sound' : 'mute', 'Sound effects', 'data-do="sound"', s.sound ? 'On' : 'Off') + row(musicOn() ? 'music' : 'musicOff', 'Music', 'data-do="music"', musicOn() ? 'On' : 'Off');
+  const sound = row('settings', 'Settings', 'data-do="settings"');
   if (s.ch && duel && duel.day) return show(`${bar(`Daily puzzle #${duel.day}`, `You: ${tally(s.ch.waves * 100)}`)}
     <div class="ups">${row('update', 'Start again', `data-daily="${duel.day}"`)}${sound}${row('home', 'Back to my game', 'data-do="leaveDuel"')}</div>`, 'sheet');
   if (s.ch) return show(`${bar('Challenge', `You: ${tally(s.ch.waves * 100)}${s.ch.target ? `. Friend: ${tally(s.ch.target)}` : ''}`)}
     <div class="ups">${row('update', 'Start again', `data-duel="${duel.code}"`)}${sound}${row('home', 'Back to my game', 'data-do="leaveDuel"')}</div>`, 'sheet');
   show(`${bar('Facet', `Furthest: ${place(s.top)}`)}<div class="ups">
-    ${s.top < 3 ? '' : row('tactics', 'Tactics', 'data-do="tactics"', 'Shapes on a chessboard')}${s.top < 8 ? '' : row('daily', 'Daily puzzle', 'data-do="dailyIntro"', dailyOpen() ? '<mark>New</mark>' : s.daily && s.daily.day >= today() - 1 && s.daily.streak > 1 ? `${s.daily.streak}-day streak` : 'Done today')}${s.top < 8 || Portal.cg ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Your perks', 'data-do="perkList"', `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${s.top < 1 ? '' : row('gauge', 'Difficulty', battle ? 'disabled' : 'data-do="difficulty"', (Core.MODES[s.mode] || Core.MODES.normal).name)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${sound}
-    ${row('legal', 'Privacy and terms', 'data-do="legal"')}${canInstall() ? row('install', 'Install app', 'data-do="install"') : ''}${Portal.cg ? '' : newer ? row('update', 'Update now', 'data-do="update"', 'New version') : row('update', 'Check for updates', 'data-do="check"', VERSION)}</div>
+    ${s.top < 3 ? '' : row('tactics', 'Tactics', 'data-do="tactics"', 'Shapes on a chessboard')}${s.top < 8 ? '' : row('daily', 'Daily puzzle', 'data-do="dailyIntro"', dailyOpen() ? '<mark>New</mark>' : s.daily && s.daily.day >= today() - 1 && s.daily.streak > 1 ? `${s.daily.streak}-day streak` : 'Done today')}${s.top < 8 || Portal.cg ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Your perks', 'data-do="perkList"', `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${row('help', 'How to play', 'data-do="howTo"')}${sound}
+    ${canInstall() ? row('install', 'Install app', 'data-do="install"') : ''}${!Portal.cg && newer ? row('update', 'Update now', 'data-do="update"', 'New version') : ''}</div>
     <p class="hint">${Portal.cg ? "Saved after every wave." : "Saved on this device after every wave."}</p>`, 'sheet');
+}
+/* ---------- settings ---------- */
+const item = (icon, label, act, note = '') => `<button class="item" ${act}>${glyph(icon)}<b>${label}</b><span>${note}</span></button>`;
+const pct = v => v ? `${Math.round(v * 100)}%` : 'Off';
+function settings() {
+  const slide = (k, label, icon) => `<label class="set">${glyph(icon)}<b>${label}</b><input type="range" min="0" max="10" step="1" value="${Math.round(vol(k) * 10)}" data-vol="${k}"><output>${pct(vol(k))}</output></label>`;
+  const flip = (k, label, icon, on, note = '') => `<button class="item" data-flip="${k}" role="switch" aria-checked="${on}">${glyph(icon)}<b>${label}${note ? `<small>${note}</small>` : ''}</b><i class="sw${on ? ' on' : ''}"></i></button>`;
+  show(`${bar('Settings', '')}
+    <h3>Sound</h3><div class="ups">${slide('music', 'Music', 'music')}${slide('fx', 'Effects', 'sound')}</div>
+    <h3>Play</h3><div class="ups">${'vibrate' in navigator ? flip('buzz', 'Vibration', 'vibrate', s.buzz ?? !!s.sound) : ''}${flip('still', 'Reduce motion', 'still', calm, sysCalm ? 'Your device asks for less motion' : '')}${s.top < 1 ? '' : item('gauge', 'Difficulty', battle ? 'disabled' : 'data-do="difficulty"', (Core.MODES[s.mode] || Core.MODES.normal).name)}${medalTotal() < 1 ? '' : item('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}</div>
+    <h3>About</h3><div class="ups">${item('help', 'How to play', 'data-do="howTo"')}${item('legal', 'Privacy and terms', 'data-do="legal"')}${Portal.cg ? '' : newer ? item('update', 'Update now', 'data-do="update"', 'New version') : item('update', 'Check for updates', 'data-do="check"', VERSION)}${canInstall() ? item('install', 'Install app', 'data-do="install"') : ''}</div>
+    <p class="hint">Facet ${VERSION}. ${Portal.cg ? 'Your progress is saved after every wave.' : 'Your progress is saved on this device after every wave. Nothing is sent anywhere.'} Font: Manrope, under the SIL Open Font License.</p>`, 'sheet');
+}
+function flip(k) {
+  if (k === 'buzz') { s.buzz = !(s.buzz ?? !!s.sound); if (s.buzz) buzz(30); }
+  else if (!sysCalm) { s.still = !s.still; prefs(); }
+  else toast('Your device is set to reduce motion');
+  store(); settings();
+}
+function howTo() {
+  const step = (art, title, text) => `<div class="perk">${art}<span><b>${title}</b>${text}</span></div>`;
+  show(`${bar('How to play', 'Five things to know')}<div class="ups">
+    ${step('<canvas data-shape="tri"></canvas>', 'Place shapes', 'Drag a shape from the bottom onto the board. It attacks enemies coming down its column.')}
+    ${step('<canvas data-piece="circ,2"></canvas>', 'Merge twins', 'Drop a shape on its twin, the same shape at the same level, to make one stronger shape.')}
+    ${step('<canvas data-foe="basic"></canvas>', 'Hold the wall', 'Press Fight. Enemies walk down the columns, and each one that reaches your wall damages it. Stop them all to clear the wave.')}
+    ${step('<canvas data-evo="tria"></canvas>', 'Evolve', `Every ${Core.EVOLVE} levels a shape evolves and you choose its new power.`)}
+    ${step(`<canvas data-foe="${Object.keys(Core.BOSSES)[0]}"></canvas>`, 'Beat the boss', `Clear ${Core.WAVES} waves to finish a sector. A boss guards the last one. Energy buys shapes; shards buy upgrades that last.`)}
+  </div><div class="stack"><button class="primary" data-do="close">Got it</button></div>`, 'sheet');
 }
 function guide() {
   const open = Core.unlocked(s), entry = ([k, E]) => `<div class="perk"><canvas data-foe="${k}"></canvas><span><b>${E.name}</b>${E.text}</span></div>`;
@@ -1354,8 +1398,7 @@ function guide() {
 const DO = {
   close, legal, dailyIntro, shareDaily, upgrades: () => upgrades(), achievements: () => achievements(), themes, statsPage, difficulty, fuseYes, fuseSwap: () => { const q = fusing; close(); tryDrop({ cell: q.from }, q.to, null, true); }, relax: () => pickMode('relaxed'), guide, choosePerk, perkList, update, challengeIntro, leaveDuel, sendDuel, duelBack: () => duelOver(),
   async check() { const r = await checkUpdate(); if (r === null) toast("Couldn't check. Are you online?"); else if (r) menu(); else toast('You have the latest version'); },
-  sound() { s.sound = !s.sound; wake(); store(); menu(); },
-  music() { s.music = !musicOn(); wake(); store(); menu(); },
+  settings, howTo,
   wipe() { show('<h2>Start over?</h2><p>This erases your board, shards, upgrades, perks and achievements for good.</p><div class="stack"><button class="primary" data-do="close">Keep my progress</button><button data-do="wipeYes">Erase everything</button></div>'); },
   wipeYes() { const on = s.sound, tune = s.music; battle = picked = drag = banner = evo = null; fx = []; timers = []; ghosts = []; vis.forEach((_, i) => { vis[i] = rest(); }); cards.length = 0; const rev = s.rev; told = null; s = Core.newGame(); s.sound = on; s.music = tune; s.rev = rev; paint(s.theme); store(); layout(); close(); },
   async install() {
@@ -1372,12 +1415,21 @@ $('modal').addEventListener('click', e => {
   else if (b.dataset.medal) claim(b.dataset.medal);
   else if (b.dataset.theme) pickTheme(b.dataset.theme);
   else if (b.dataset.mode) pickMode(b.dataset.mode);
+  else if (b.dataset.flip) flip(b.dataset.flip);
   else if (b.dataset.duel) enterDuel(b.dataset.duel);
   else if (b.dataset.daily) enterDuel(Core.dailyOf(+b.dataset.daily), +b.dataset.daily);
   else if (b.dataset.up && Core.buyUpgrade(s, b.dataset.up)) { tone(523, 0.3, 'triangle', 0.14, 1046); buzz(15); store(); layout(); refresh(); upgrades(b.dataset.up); }
   else if (b.dataset.do) DO[b.dataset.do]();
 });
-addEventListener('keydown', e => { if (e.key === 'Escape' && !Portal.cg) { /* portals keep Escape for themselves */ if ($('modal').hidden) menu(); else if (!(s.ch && !battle && s.hp <= 0)) close(); } });
+// The volume sliders: sound follows the slider while it moves; the save waits until it is let go.
+$('modal').addEventListener('input', e => {
+  const k = e.target.dataset.vol; if (!k) return;
+  const v = e.target.value / 10; s.vol = { fx: vol('fx'), music: vol('music'), [k]: v };
+  if (k === 'fx') s.sound = v > 0; else s.music = v > 0;
+  e.target.nextElementSibling.textContent = pct(v); wake();
+});
+$('modal').addEventListener('change', e => { if (!e.target.dataset.vol) return; store(); if (e.target.dataset.vol === 'fx') sfx('place'); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && titleOn()) return; if (e.key === 'Escape' && !Portal.cg) { /* portals keep Escape for themselves */ if ($('modal').hidden) menu(); else if (!(s.ch && !battle && s.hp <= 0)) close(); } });
 
 /* ---------- pointer: drag, or tap a shape and then tap where it goes ---------- */
 const at = e => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) / L.css, y: (e.clientY - r.top) / L.css }; };
@@ -1452,7 +1504,7 @@ $('updateBtn').onclick = update;
 
 /* ---------- away earnings, install, offline ---------- */
 function welcome() {
-  if (battle || !ready || s.ch) return;
+  if (battle || !ready || s.ch || titleOn()) return;
   const got = Core.collectAway(s); store(); refresh();
   if (got && $('modal').hidden) show(`<h2>Welcome back</h2><p>Your base gathered ${fmt(got.energy)} energy while you were away. It stores up to ${Core.awayHours(s)} hours' worth.</p><div class="stack"><button class="primary" data-do="close">Continue</button></div>`);
 }
@@ -1466,17 +1518,63 @@ addEventListener('appinstalled', () => { installEvt = null; toast('Installed'); 
 if ('serviceWorker' in navigator && !Portal.cg) navigator.serviceWorker.register('sw.js').catch(e => console.warn('Offline mode unavailable', e));
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
+/* ---------- title screen ---------- */
+// The six shapes swing in around a fused one, then the name and buttons rise. Shown at start-up only.
+const titleOn = () => !$('title').hidden && !$('title').classList.contains('out');
+let logoT = 0, logoRaf = 0;
+function title() {
+  const fresh = !s.top && !s.merges && !s.w;
+  $('playBtn').firstChild.textContent = fresh ? 'Play' : 'Continue';
+  $('playWhere').textContent = fresh ? 'New game' : `Sector ${Core.sectorOf(s.w)} · wave ${s.w % Core.WAVES + 1}`;
+  $('tTactics').hidden = s.top < 3; $('tDaily').hidden = s.top < 8 || Portal.cg;
+  $('tDaily').innerHTML = `Daily puzzle${dailyOpen() ? '<i></i>' : ''}`;
+  $('titleMore').hidden = $('tTactics').hidden && $('tDaily').hidden;
+  $('title').hidden = false; $('title').classList.remove('out'); document.body.classList.add('titled');
+  logoT = calm ? 9 : 0; let at = performance.now();
+  const spin = now => { logoT += Math.min(0.05, (now - at) / 1000); at = now; drawLogo(); if (!$('title').hidden) logoRaf = requestAnimationFrame(spin); };
+  cancelAnimationFrame(logoRaf); logoRaf = requestAnimationFrame(spin);
+}
+function drawLogo() {
+  const c = $('logo'), d = Math.min(2, devicePixelRatio || 1), w = c.clientWidth, h = c.clientHeight; if (!w || !h) return;
+  if (c.width !== Math.round(w * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); }
+  const g = c.getContext('2d'), t = logoT, mx = w / 2, R = Math.min(w * 0.3, h * 0.34), my = Math.max(h * 0.5, h - R * 1.5); // sits just above the name
+  g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
+  const spin = calm ? 0 : t * 0.18;
+  g.strokeStyle = LINE; g.globalAlpha = clamp((t - 0.4) * 2, 0, 1) * 0.6; g.lineWidth = 2; g.setLineDash([3, 9]);
+  g.beginPath(); g.arc(mx, my, R, 0, TAU); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
+  KINDS.forEach((k, i) => {
+    const e = outBack(clamp((t - i * 0.11) / 0.65, 0, 1)), a = -Math.PI / 2 + i * TAU / 6 + spin;
+    if (e <= 0) return;
+    const bob = calm ? 0 : Math.sin(t * 1.7 + i * 1.1) * R * 0.035;
+    piece(g, { t: k, l: 1 }, mx + Math.cos(a) * R * e, my + Math.sin(a) * R * e + bob, R * 0.25 * Math.min(1, e), false);
+  });
+  const k = outBack(clamp((t - 0.8) / 0.7, 0, 1));
+  if (k > 0) { g.save(); g.translate(mx, my); g.rotate(calm ? 0 : Math.sin(t * 0.6) * 0.08); piece(g, { t: 'laser', l: 40 }, 0, 0, R * 0.42 * k, false); g.restore(); }
+}
+function leaveTitle(then) {
+  wake(); Snd.mode('calm');
+  $('title').classList.add('out'); document.body.classList.remove('titled');
+  setTimeout(() => { $('title').hidden = true; cancelAnimationFrame(logoRaf); }, calm ? 0 : 340);
+  then();
+}
+$('playBtn').onclick = () => leaveTitle(() => { welcome(); if (Core.perksOwed(s) && $('modal').hidden) choosePerk(); });
+$('tTactics').onclick = () => leaveTitle(() => DO.tactics());
+$('tDaily').onclick = () => leaveTitle(() => dailyIntro());
+$('tHow').onclick = () => { wake(); howTo(); };
+$('tSettings').onclick = () => { wake(); settings(); };
+
 /* ---------- go ---------- */
-load(); paint(s.theme); layout();
+load(); paint(s.theme); prefs(); layout();
 async function begin() {
   await Portal.ready;
   if (Portal.locked()) { document.body.innerHTML = '<p style="font:600 20px system-ui;text-align:center;padding:40px">Facet is available only on CrazyGames.</p>'; return; }
   if (Portal.cg) { s = quickLoad(KEY) || s; paint(s.theme); ready = true; layout(); money = s.energy; cards.fresh = true; if (!openLink() && Core.perksOwed(s) && $('modal').hidden) choosePerk(); if ($('modal').hidden) Portal.play(); requestAnimationFrame(frame); return; }
   const [now, before] = (await Promise.race([Promise.all([diskLoad(KEY), diskLoad(OLD)]), new Promise(r => setTimeout(r, 3000, [null, null]))])).map(Core.upgradeSave);
   s = newest(quickLoad(KEY), now) || newest(quickLoad(OLD), before) || s;
-  paint(s.theme); ready = true;
-  layout(); money = s.energy; cards.fresh = true; welcome();
-  if (!openLink() && Core.perksOwed(s) && $('modal').hidden) choosePerk();
+  paint(s.theme); prefs(); ready = true;
+  layout(); money = s.energy; cards.fresh = true;
+  if (location.hash.length > 1) { welcome(); if (!openLink() && Core.perksOwed(s) && $('modal').hidden) choosePerk(); }
+  else title();
   requestAnimationFrame(frame);
 }
 new ResizeObserver(layout).observe($('bottom'));
