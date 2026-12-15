@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.7'; // set by tools/release.js, together with version.json
+const VERSION = '3.8'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -321,21 +321,34 @@ function pose(p, x, y, r, o = {}) {
   cx.restore();
 }
 
+// Power tier, 0 to 4: one step per ten levels, and fusions at the top. Everything that shows power reads this.
+const tierOf = p => !p ? 0 : Core.fused(p) ? 4 : Math.min(4, Math.max(Core.stage(p), Math.floor(p.l / 10)));
 function aura(p, x, y, r, i) {
   if (Core.fused(p)) {
     const [left, right] = pair(p.t), a = calm ? 0 : real * 1.3 + i; cx.lineWidth = r * 0.16; cx.lineCap = 'round';
     for (const [col, q] of [[left, 0], [right, Math.PI]]) { cx.globalAlpha = 0.75; cx.strokeStyle = col; cx.beginPath(); cx.arc(x, y, r * 1.62, a + q, a + q + 1.9); cx.stroke(); }
     cx.globalAlpha = 1; cx.lineCap = 'butt'; return;
   }
-  const n = Core.stage(p); if (n < 2) return;
-  const a = calm ? 0 : real * 0.9 + i;
-  if (n > 3) { cx.globalAlpha = 0.3; cx.fillStyle = FILL[p.t]; for (let q = 0; q < 8; q++) { cx.save(); cx.translate(x, y); cx.rotate(a * 0.6 + q * TAU / 8); cx.beginPath(); cx.moveTo(-r * 0.16, -r * 1.1); cx.lineTo(r * 0.16, -r * 1.1); cx.lineTo(0, -r * 1.85); cx.closePath(); cx.fill(); cx.restore(); } }
-  cx.globalAlpha = 0.2 + (calm ? 0 : Math.sin(real * 3 + i) * 0.06); cx.fillStyle = FILL[p.t]; cx.beginPath(); cx.arc(x, y, r * 1.5, 0, TAU); cx.fill(); cx.globalAlpha = 1;
-  if (n > 2) for (let q = 0; q < 2; q++) { cx.fillStyle = FILL[p.t]; cx.beginPath(); cx.arc(x + Math.cos(a * 2 + q * Math.PI) * r * 1.55, y + Math.sin(a * 2 + q * Math.PI) * r * 1.55, r * 0.15, 0, TAU); cx.fill(); }
+  const n = tierOf(p); if (n < 1) return;
+  const a = calm ? 0 : real * 0.9 + i, c = FILL[p.t];
+  // 1: a soft glow that pulses. Stronger shapes glow wider and brighter.
+  cx.globalAlpha = 0.1 + n * 0.045 + (calm ? 0 : Math.sin(real * 3 + i) * 0.05); cx.fillStyle = c; cx.beginPath(); cx.arc(x, y, r * (1.3 + n * 0.07), 0, TAU); cx.fill(); cx.globalAlpha = 1;
+  // 3: spikes turning slowly around it
+  if (n >= 3) { cx.globalAlpha = 0.28; cx.fillStyle = c; for (let q = 0; q < 8; q++) { cx.save(); cx.translate(x, y); cx.rotate(a * 0.6 + q * TAU / 8); cx.beginPath(); cx.moveTo(-r * 0.16, -r * 1.12); cx.lineTo(r * 0.16, -r * 1.12); cx.lineTo(0, -r * (1.5 + (n - 3) * 0.12)); cx.fill(); cx.restore(); } cx.globalAlpha = 1; }
+  // 4: an outer halo turning the other way (petals in Mythic)
+  if (n >= 4) {
+    cx.save(); cx.translate(x, y); cx.rotate(-a * 0.5); cx.strokeStyle = c; cx.fillStyle = c; cx.globalAlpha = 0.45;
+    if (Myth.on) for (let q = 0; q < 12; q++) { const b = q * TAU / 12; cx.beginPath(); cx.ellipse(Math.cos(b) * r * 1.9, Math.sin(b) * r * 1.9, r * 0.2, r * 0.08, b, 0, TAU); cx.fill(); }
+    else { cx.lineWidth = r * 0.09; cx.setLineDash([r * 0.25, r * 0.22]); cx.beginPath(); cx.arc(0, 0, r * 1.9, 0, TAU); cx.stroke(); cx.setLineDash([]); }
+    cx.restore(); cx.globalAlpha = 1;
+  }
+  // 2: sparks circling it, one more for each step after
+  if (n >= 2) for (let q = 0; q < n; q++) { cx.fillStyle = q % 2 && Myth.on ? '#FFD166' : c; cx.beginPath(); cx.arc(x + Math.cos(a * 2 + q * TAU / n) * r * 1.55, y + Math.sin(a * 2 + q * TAU / n) * r * 1.55, r * (0.12 + n * 0.012), 0, TAU); cx.fill(); }
 }
 
 /* ---------- effects that belong to powers and perks ---------- */
 let fx = [], glare = 0;
+const flashAt = []; // when each cell last flashed, so fast shooters don't flicker
 const spawnFx = (k, life, o) => { if (fx.length < 60) fx.push({ k, age: 0, life, ...o }); };
 const crooked = (x, y, u, v, wild = 13) => { const n = 7, pts = [[x, y]]; for (let i = 1; i < n; i++) pts.push([x + (u - x) * i / n + (Math.random() - 0.5) * wild * 2, y + (v - y) * i / n + (Math.random() - 0.5) * wild]); pts.push([u, v]); return pts; };
 function trace(pts, col, w) { cx.strokeStyle = col; cx.lineWidth = w; cx.lineJoin = cx.lineCap = 'round'; cx.beginPath(); pts.forEach(([x, y], i) => i ? cx.lineTo(x, y) : cx.moveTo(x, y)); cx.stroke(); cx.lineCap = 'butt'; }
@@ -429,10 +442,18 @@ function draw() {
 
   if (battle) { drawMood(); drawBattle(); drawFx(); }
 
-  for (const r of rings) { cx.globalAlpha = r.t; cx.lineWidth = (r.w || 5) * r.t; cx.strokeStyle = r.c; cx.beginPath(); cx.arc(r.x, r.y, r.r * (1 - r.t * r.t * 0.75), 0, TAU); cx.stroke(); }
+  for (const r of rings) {
+    cx.globalAlpha = r.t; cx.lineWidth = (r.w || 5) * r.t; cx.strokeStyle = r.c; cx.beginPath();
+    const rr = r.r * (1 - r.t * r.t * 0.75);
+    if (Myth.on) { const turn = (r.x + r.y) * 0.01; for (let i = 0; i <= 64; i++) { const a = i * TAU / 64, q = rr * (0.86 + 0.14 * Math.abs(Math.cos(4 * (a + turn)))); cx[i ? 'lineTo' : 'moveTo'](r.x + Math.cos(a) * q, r.y + Math.sin(a) * q); } } // a lotus, eight petals
+    else cx.arc(r.x, r.y, rr, 0, TAU);
+    cx.stroke();
+  }
   for (const p of parts) {
     cx.globalAlpha = Math.min(1, p.t * 2.5); cx.fillStyle = p.c;
-    if (p.n) poly(cx, p.x, p.y, p.r, p.n, p.a); else { cx.beginPath(); cx.arc(p.x, p.y, p.r * p.t, 0, TAU); }
+    if (p.kind === 'petal') { cx.beginPath(); cx.ellipse(p.x, p.y, p.r * 1.25, p.r * 0.55 * (0.55 + 0.45 * Math.abs(Math.sin(p.a * 1.7))), p.a, 0, TAU); }
+    else if (p.kind === 'smoke') { cx.globalAlpha = Math.max(0, p.t) * 0.32; cx.beginPath(); cx.arc(p.x, p.y, p.r * (2.4 - p.t * 1.4), 0, TAU); }
+    else if (p.n) poly(cx, p.x, p.y, p.r, p.n, p.a); else { cx.beginPath(); cx.arc(p.x, p.y, p.r * p.t, 0, TAU); }
     cx.fill();
   }
   for (const t of labels) { const k = outBack((1 - t.t) * 5); cx.globalAlpha = Math.min(1, t.t * 2); words(t.s, t.x, t.y, (t.z || 17) * k, t.c); }
@@ -483,15 +504,30 @@ function preview(leave) {
 
 function drawBattle() {
   for (const b of beams) {
+    if (Myth.on) {
+      const bt = b.top || L.top, w = b.w || 1, n = Math.max(4, Math.round((b.y - bt) / 26)), pts = [];
+      for (let i = 0; i <= n; i++) pts.push([b.x + (i && i < n ? Math.sin(i * 12.9898 + b.x + Math.floor(real * 18)) * 7 * w : 0), b.y - (b.y - bt) * i / n]);
+      const line = () => { cx.beginPath(); pts.forEach(([px, py], i) => cx[i ? 'lineTo' : 'moveTo'](px, py)); cx.stroke(); };
+      cx.lineJoin = 'round'; cx.strokeStyle = b.c || FILL.dia; cx.globalAlpha = b.t * 0.35; cx.lineWidth = 14 * b.t * w; line();
+      cx.globalAlpha = b.t; cx.lineWidth = 5 * b.t * w; line(); cx.strokeStyle = '#FFE9A8'; cx.lineWidth = 2 * b.t; line();
+      continue;
+    }
     cx.globalAlpha = b.t * 0.3; cx.fillStyle = b.c || FILL.dia; const bt = b.top || L.top, w = b.w || 1; cx.fillRect(b.x - 11 * b.t * w, bt, 22 * b.t * w, b.y - bt);
     cx.globalAlpha = b.t; cx.fillRect(b.x - 4 * b.t * w, bt, 8 * b.t * w, b.y - bt);
     cx.fillStyle = '#fff'; cx.fillRect(b.x - 1.5 * b.t, bt, 3 * b.t, b.y - bt);
   }
   cx.globalAlpha = 1;
   for (const q of battle.mines) {
-    const from = cellAt(q.i), k = clamp(q.age / 0.35, 0, 1), x = from.x + (laneX(q.col) - from.x) * k, y = from.y + (foeY(q.p) - from.y) * k - Math.sin(k * Math.PI) * 34, r = q.f === 'a' ? 9 : q.f === 'b' ? 5 : 7;
+    const from = cellAt(q.i), k = clamp(q.age / 0.35, 0, 1), x = from.x + (laneX(q.col) - from.x) * k, y = from.y + (foeY(q.p) - from.y) * k - Math.sin(k * Math.PI) * 34, r = (q.f === 'a' ? 9 : q.f === 'b' ? 5 : 7) * (1 + tierOf(s.board[q.i]) * 0.12);
     const blink = k === 1 && Math.sin(real * 6 + q.p * 40) > 0.4;
     cx.save(); cx.translate(x, y); cx.rotate(q.f === 'c' && !calm ? -real * 5 : (1 - k) * 6);
+    if (Myth.on) {
+      cx.strokeStyle = FILL.pent; cx.lineWidth = r * 0.42; cx.lineCap = 'round'; cx.beginPath();
+      for (let i = 0; i <= 28; i++) { const a = i * 0.42, q = r * (0.25 + i * 0.03); cx[i ? 'lineTo' : 'moveTo'](Math.cos(a) * q, Math.sin(a) * q); } cx.stroke(); cx.lineCap = 'butt';
+      const ha = 28 * 0.42, hq = r * 1.1; cx.fillStyle = FILL.pent; cx.beginPath(); cx.arc(Math.cos(ha) * hq, Math.sin(ha) * hq, r * 0.38, 0, TAU); cx.fill();
+      cx.fillStyle = blink ? '#FFD166' : DARK; cx.beginPath(); cx.arc(Math.cos(ha) * hq, Math.sin(ha) * hq, r * 0.14, 0, TAU); cx.fill(); cx.restore();
+      continue;
+    }
     cx.fillStyle = cx.strokeStyle = FILL.pent; cx.lineJoin = 'round'; cx.lineWidth = 2.5; poly(cx, 0, 0, r, 5, -Math.PI / 2); cx.stroke(); cx.fill();
     cx.fillStyle = blink ? '#fff' : DARK; cx.beginPath(); cx.arc(0, 0, r * 0.36, 0, TAU); cx.fill(); cx.restore();
   }
@@ -531,13 +567,28 @@ function drawBattle() {
     if (h.echo) continue; // an aftershock goes off where the first blast landed
     const a = cellAt(h.i), tx = foeX(h.e), ty = foeY(h.e.p), big = h.t === 'circ' || h.t === 'blizzard';
     const spot = q => [a.x + (tx - a.x) * q, a.y - L.s * 0.25 + (ty - a.y + L.s * 0.25) * q - (big ? Math.sin(q * Math.PI) * 34 : 0)];
-    const q = clamp(h.age / h.life, 0, 1), [x, y] = spot(q);
+    const q = clamp(h.age / h.life, 0, 1), [x, y] = spot(q), tier = tierOf(s.board[h.i]), k = 1 + tier * 0.2, tail = 3 + Math.floor(tier / 2);
     cx.strokeStyle = cx.fillStyle = FILL[h.t]; cx.lineCap = 'round';
-    for (let i = 3; i > 0; i--) { const [u, v] = spot(Math.max(0, q - i * 0.07)), [u2, v2] = spot(Math.max(0, q - (i - 1) * 0.07)); cx.globalAlpha = 0.5 - i * 0.12; cx.lineWidth = (big ? 12 : 8) - i * 2; cx.beginPath(); cx.moveTo(u, v); cx.lineTo(u2, v2); cx.stroke(); }
+    for (let i = tail; i > 0; i--) { const [u, v] = spot(Math.max(0, q - i * 0.07)), [u2, v2] = spot(Math.max(0, q - (i - 1) * 0.07)); cx.globalAlpha = Math.max(0.05, 0.5 - i * 0.1); cx.lineWidth = Math.max(1.5, ((big ? 12 : 8) - i * 1.6) * k); cx.beginPath(); cx.moveTo(u, v); cx.lineTo(u2, v2); cx.stroke(); }
+    if (tier >= 4) { cx.globalAlpha = 0.25 + (calm ? 0 : Math.sin(real * 20) * 0.08); cx.beginPath(); cx.arc(x, y, (big ? 15 : 10) * k, 0, TAU); cx.fill(); } // a glowing halo
+    if (tier >= 3 && !calm && Math.random() < 0.35 && parts.length < 240) parts.push({ x, y, vx: (Math.random() - 0.5) * 50, vy: (Math.random() - 0.5) * 50, r: 2 + Math.random() * 2, t: 0.6, c: Myth.on ? '#FFD166' : '#fff', g: 0 }); // sparkles left behind
     cx.globalAlpha = 1; cx.lineCap = 'butt';
+    cx.save(); cx.translate(x, y); cx.scale(k, k); cx.translate(-x, -y);
     if (h.t === 'rocket') { cx.save(); cx.translate(x, y); cx.rotate(Math.atan2(ty - a.y, tx - a.x) + Math.PI / 2); cx.fillStyle = FILL.circ; cx.beginPath(); cx.moveTo(-3.5, 5); cx.lineTo(3.5, 5); cx.lineTo(0, 15 + Math.sin(real * 40) * 3); cx.fill(); cx.fillStyle = FILL.tri; path(cx, 'tri', 0, 0, 7.5); cx.fill(); cx.restore(); }
     else if (h.t === 'blizzard') { cx.fillStyle = FILL.dia; path(cx, 'blizzard', x, y, 9); cx.fill(); cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(x, y, 3.5, 0, TAU); cx.fill(); }
+    else if (Myth.on && h.t === 'tri') { // a small flying trident
+      cx.save(); cx.translate(x, y); cx.rotate(Math.atan2(ty - a.y, tx - a.x) + Math.PI / 2); cx.strokeStyle = FILL.tri; cx.lineWidth = 2.4; cx.lineCap = 'round';
+      cx.beginPath(); cx.moveTo(0, 9); cx.lineTo(0, -7); cx.moveTo(-5, -6); cx.quadraticCurveTo(-5, 0, 0, 0); cx.quadraticCurveTo(5, 0, 5, -6); cx.stroke();
+      cx.fillStyle = FILL.tri; for (const px of [-5, 0, 5]) { cx.beginPath(); cx.moveTo(px - 2, px ? -5 : -6); cx.lineTo(px, px ? -10 : -12); cx.lineTo(px + 2, px ? -5 : -6); cx.fill(); }
+      cx.restore(); cx.lineCap = 'butt';
+    }
+    else if (Myth.on && h.t === 'circ') { // a spinning chakra
+      cx.save(); cx.translate(x, y); cx.rotate(calm ? 0 : real * 14); cx.fillStyle = FILL.circ;
+      cx.beginPath(); for (let i = 0; i < 24; i++) { const q = i % 2 ? 6.5 : 9.5, ang = i * TAU / 24; cx.lineTo(Math.cos(ang) * q, Math.sin(ang) * q); } cx.closePath(); cx.fill();
+      cx.fillStyle = '#FFF3D0'; cx.beginPath(); cx.arc(0, 0, 3, 0, TAU); cx.fill(); cx.restore();
+    }
     else { cx.beginPath(); cx.arc(x, y, big ? 8 : 5, 0, TAU); cx.fill(); }
+    cx.restore();
   }
 }
 
@@ -585,7 +636,23 @@ function burst(x, y, c, n, force = 1) {
   if (calm) n = Math.ceil(n / 3);
   for (let i = 0; i < n && parts.length < 240; i++) { const a = Math.random() * TAU, v = (40 + Math.random() * 170) * force; parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: 2 + Math.random() * 4, t: 1, c, g: 0 }); }
 }
+// Mythic: celebrations throw marigold petals, and destroyed enemies leave a puff of smoke.
+const MARIGOLD = ['#F28C1C', '#FFB627', '#E8541C', '#FFD166', '#C2185B'];
+function petalRain(n) {
+  if (calm) n = Math.ceil(n / 4);
+  for (let i = 0; i < n && parts.length < 300; i++) parts.push({ x: Math.random() * W, y: L.top - 30 + Math.random() * L.fh * 0.6, vx: (Math.random() - 0.5) * 40, vy: 70 + Math.random() * 50, r: 4 + Math.random() * 3, t: 1.6 + Math.random() * 0.8, c: MARIGOLD[i % MARIGOLD.length], n: 2, a: Math.random() * TAU, va: (Math.random() - 0.5) * 5, g: 60, kind: 'petal' });
+}
 function shards(x, y, n, force, colours) {
+  if (Myth.on) {
+    if (colours.length === 1 && colours[0] === INK) { // a destroyed enemy
+      for (let i = 0; i < Math.min(n, 3) && parts.length < 300; i++) parts.push({ x: x + (Math.random() - 0.5) * 10, y: y + (Math.random() - 0.5) * 10, vx: (Math.random() - 0.5) * 30, vy: -20 - Math.random() * 30, r: 5 + Math.random() * 4, t: 1, c: '#4A3A55', g: 0, kind: 'smoke' });
+      return;
+    }
+    if (calm) n = Math.ceil(n / 4);
+    const pal = colours.length >= 4 ? MARIGOLD : colours;
+    for (let i = 0; i < n && parts.length < 300; i++) { const a = Math.random() * TAU, v = (50 + Math.random() * 160) * force; parts.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 90 * force, r: 3.5 + Math.random() * 3.5, t: 1.1 + Math.random() * 0.5, c: pal[i % pal.length], n: 2, a, va: (Math.random() - 0.5) * 9, g: 240, kind: 'petal' }); }
+    return;
+  }
   if (calm) n = Math.ceil(n / 4);
   for (let i = 0; i < n && parts.length < 300; i++) {
     const a = Math.random() * TAU, v = (60 + Math.random() * 190) * force;
@@ -613,8 +680,10 @@ function events() {
     if (v.k === 'fire') {
       vis[v.i].vy += v.t === 'circ' ? 110 : 55; kicked(v.i, v.t === 'circ' ? 4.5 : 2.2);
       if (v.triple) { const a = cellAt(v.i); rings.push({ x: a.x, y: a.y, r: 40, t: 1, c: FILL[v.t], w: 8 }); kicked(v.i, 6); }
+      const tier = tierOf(s.board[v.i]), pw = 1 + tier * 0.22;
+      if (tier >= 2 && !calm && real - (flashAt[v.i] || 0) > 0.3) { flashAt[v.i] = real; const a = cellAt(v.i); rings.push({ x: a.x, y: a.y - L.s * 0.3, r: 12 + tier * 6, t: 0.55, c: FILL[v.t], w: 1.5 + tier }); }
       if (v.t === 'dia' && v.f !== 'c') {
-        const a = cellAt(v.i), col = v.i % COLS; beams.push({ x: a.x, y: a.y - L.s * 0.3, t: 1, w: (v.f === 'a' ? 1.5 : 1) * (v.triple ? 2.2 : 1) });
+        const a = cellAt(v.i), col = v.i % COLS; beams.push({ x: a.x, y: a.y - L.s * 0.3, t: 1, w: (v.f === 'a' ? 1.5 : 1) * (v.triple ? 2.2 : 1) * pw });
         if (v.f === 'b') for (const q of [col - 1, col + 1]) if (q >= 0 && q < COLS) beams.push({ x: laneX(q), y: L.wall, t: 0.8, w: 0.5 });
       }
       if (v.t === 'tri' && v.f === 'a') { const a = cellAt(v.i); beams.push({ x: a.x, y: a.y - L.s * 0.3, top: y, t: 0.9, w: 0.5, c: FILL.tri }); kicked(v.i, 5); }
@@ -637,7 +706,7 @@ function events() {
       if (v.all) for (const i of v.cells) kicked(i, 4);
       if (v.cells.length) { tone(v.all ? 160 : 260, 0.28, 'square', 0.04, 70); if (v.all) buzz(20); }
     }
-    else if (v.k === 'zap') { const a = cellAt(v.i); for (const q of v.who) { const u = foeX(q), w = foeY(q.p); spawnFx('bolt', 0.26, { pts: crooked(a.x, a.y - L.s * 0.3, u, w), c: FILL.dia, w: v.triple ? 5 : 2.6 }); burst(u, w, FILL.dia, 3); } }
+    else if (v.k === 'zap') { const a = cellAt(v.i); for (const q of v.who) { const u = foeX(q), w = foeY(q.p); spawnFx('bolt', 0.26, { pts: crooked(a.x, a.y - L.s * 0.3, u, w), c: FILL.dia, w: (v.triple ? 5 : 2.6) * (1 + tierOf(s.board[v.i]) * 0.22) }); burst(u, w, FILL.dia, 3); } }
     else if (v.k === 'bounce') spawnFx('streak', 0.22, { x: foeX(v.from), y: foeY(v.from.p), u: x, v: y, c: FILL.tri });
     else if (v.k === 'cluster') for (const q of v.who) spawnFx('bomb', 0.28, { x: foeX(v.from), y: foeY(v.from.p), u: foeX(q), v: foeY(q.p), c: FILL.circ });
     else if (v.k === 'pull') spawnFx('swirl', 0.5, { x: laneX(v.x), y: foeY(v.p), r: L.pw * 1.2, c: FILL.circ });
@@ -730,7 +799,11 @@ function tick(dt) {
   shake *= Math.exp(-7 * dt); slow = Math.max(0, slow - dt * 1.1);
   streakPop.t -= dt * 1.3; streakPop.b = ease(streakPop.b, 0, 12, dt);
   const due = timers.filter(q => (q.t -= dt) <= 0); timers = timers.filter(q => q.t > 0); for (const q of due) q.f();
-  for (const p of parts) { p.t -= dt * 1.9; p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt; if (p.n) p.a += p.va * dt; else { const d = Math.exp(-3.2 * dt); p.vx *= d; p.vy *= d; } }
+  for (const p of parts) {
+    p.t -= dt * (p.kind === 'petal' ? 0.9 : 1.9); p.vy += p.g * dt; p.x += p.vx * dt; p.y += p.vy * dt;
+    if (p.kind === 'petal') { p.a += p.va * dt; const d = Math.exp(-2.4 * dt); p.vx = p.vx * d + Math.sin(real * 3 + p.r * 7) * 22 * dt; p.vy = Math.min(p.vy * d + 90 * dt, 150); } // petals drift down and sway
+    else if (p.n) p.a += p.va * dt; else { const d = Math.exp(-3.2 * dt); p.vx *= d; p.vy *= d; }
+  }
   for (const b of beams) b.t -= dt * 5;
   for (const r of rings) r.t -= dt * 2.8;
   for (const c of corpses) c.t -= dt * 5.5;
@@ -769,6 +842,7 @@ function finale() {
     if (!s.ch) saved.then(ok => { if (ok) shown.sub += '  ·  Saved'; else toast("Couldn't save. This browser is blocking storage."); });
     Snd.mode('off'); sfx('clear', o.boss);
     if (o.shards) later(0.35, () => fly(W / 2, L.top + L.fh * 0.42, Math.min(o.shards, 12), true));
+    if (Myth.on) { petalRain(o.boss ? 90 : 40); if (o.boss) later(0.5, () => petalRain(50)); }
     if (o.boss) for (let i = 0; i < 4; i++) later(0.15 + i * 0.2, () => shards(60 + i * 93, L.top + 80 + (i % 2) * 60, 22, 1.4, KINDS.map(k => FILL[k])));
   } else {
     shake = 16; say('The wall fell', '', '#B3261E', 1.1); Snd.mode('off'); sfx('lose'); buzz([50, 50, 90]);
