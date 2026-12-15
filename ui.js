@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.6'; // set by tools/release.js, together with version.json
+const VERSION = '3.7'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -18,6 +18,9 @@ const THEMES = {
   paper: { name: 'Paper', need: 8, bg: '#ECE7DD', ink: '#2B2620', soft: '#6B6355', on: '#FFFFFF', card: '#FFFEFB', cell: '#F8F5EE', lane: '#F2EEE5', line: '#CCC3B2', mute: '#DAD3C5', edge: '#DFD8CA' },
   moss: { name: 'Moss', need: 14, bg: '#D5DED3', ink: '#1C2A20', soft: '#4C5D51', on: '#FFFFFF', card: '#FBFDFA', cell: '#EFF4ED', lane: '#E2E9E0', line: '#AFBFAE', mute: '#C3CFC1', edge: '#C6D1C4' },
   carbon: { name: 'Carbon', need: 21, bg: '#000000', ink: '#F2F2F2', soft: '#A6A6A6', on: '#000000', card: '#212121', cell: '#191919', lane: '#101010', line: '#4A4A4A', mute: '#303030', edge: '#000000' },
+  // Mythic also renames everything (myth.js) and adds patterns: a rangoli on the title screen, mandalas behind bosses, a border on dialogs.
+  myth: { name: 'Mythic', need: 11, bg: '#F3E2C0', ink: '#3E1010', soft: '#7A4A36', on: '#FFF8EC', card: '#FFF7E8', cell: '#FBEACB', lane: '#F6E4C2', line: '#D8B47E', mute: '#E7CB9C', edge: '#E2C391',
+    colours: { tri: '#E8741C', circ: '#D9A10B', sq: '#2E7D4F', dia: '#1C64A8', hex: '#7E2F8E', pent: '#B8282E' }, foe: '#2A1638', mark: '#D4A017', good: '#2E7D4F' },
   print: { name: 'Blueprint', need: 30, bg: '#1D3557', ink: '#EDF3FB', soft: '#A9BFDB', on: '#1D3557', card: '#2E4C76', cell: '#28436A', lane: '#233C60', line: '#5577A3', mute: '#3A5B88', edge: '#162A46' },
 };
 let INK, BG, SOFT, ON, CARD, CELL, LANE, LINE, MUTE, FOE, MARK, GOOD, MONO;
@@ -27,14 +30,16 @@ function paint(k) {
   [FOE, MARK, GOOD] = [t.foe || t.ink, t.mark || '#F0503C', t.good || '#0E7E57'];
   if (typeof FILL !== 'undefined') shade(t);
   for (const v of ['bg', 'ink', 'soft', 'on', 'card', 'line', 'mute', 'edge']) css.setProperty('--' + v, t[v]);
-  css.colorScheme = t.on === '#FFFFFF' ? 'light' : 'dark';
+  const lum = parseInt(t.bg.slice(1, 3), 16) * 0.3 + parseInt(t.bg.slice(3, 5), 16) * 0.59 + parseInt(t.bg.slice(5, 7), 16) * 0.11;
+  css.colorScheme = lum > 128 ? 'light' : 'dark';
+  Myth.apply(k === 'myth'); document.body.classList.toggle('myth', k === 'myth');
   document.querySelector('meta[name=theme-color]').content = t.bg;
 }
 const COLOURS = { tri: '#F0503C', circ: '#FFB31A', sq: '#14A06F', dia: '#2F7BEF', hex: '#8B4BE0', pent: '#D6488C' };
 const FILL = {}, KINDS = Object.keys(COLOURS); // confetti uses the six basic colours
 function shade(t) {
   MONO = !!t.shapes;
-  for (const k of KINDS) FILL[k] = t.shapes || COLOURS[k];
+  for (const k of KINDS) FILL[k] = t.shapes || (t.colours && t.colours[k]) || COLOURS[k];
   for (const k in Core.TYPES) if (Core.TYPES[k].from) FILL[k] = FILL[Core.TYPES[k].from[0]];
 }
 paint('day'); shade(THEMES.day);
@@ -285,6 +290,13 @@ function enemy(c, k, x, y, r, flash) {
     else { c.beginPath(); c.arc(x, y, r * 0.5, 0, TAU); c.fill(); }
   }
 }
+// Mythic theme: a slowly turning ring of petals behind each boss.
+function mandala(c, r) {
+  c.save(); c.rotate(calm ? 0 : real * 0.5); c.fillStyle = MARK;
+  for (let i = 0; i < 12; i++) { const a = i * TAU / 12; c.globalAlpha = 0.32; c.beginPath(); c.ellipse(Math.cos(a) * r * 2.15, Math.sin(a) * r * 2.15, r * 0.52, r * 0.2, a, 0, TAU); c.fill(); }
+  c.globalAlpha = 0.3; c.strokeStyle = MARK; c.lineWidth = 2; c.setLineDash([2, 6]); c.beginPath(); c.arc(0, 0, r * 2.75, 0, TAU); c.stroke(); c.setLineDash([]);
+  c.restore();
+}
 let fontName;
 const font = () => fontName || (fontName = getComputedStyle(document.body).fontFamily);
 // Canvas text waits for the built-in font; until it arrives the board uses the device's own.
@@ -501,6 +513,7 @@ function drawBattle() {
     const jump = calm ? 0 : Math.max(0, (e.leapT || 0)) * 20;
     if (e.boss === 'furnace' && !calm) { const heat = 1 - e.hp / e.max; for (let q = 0; q < 2 + heat * 6; q++) { const a = (real * (1.4 + heat * 2) + q * 0.31) % 1; cx.globalAlpha = (1 - a) * 0.7; cx.fillStyle = q % 2 ? FILL.tri : FILL.circ; cx.beginPath(); cx.arc(x + Math.sin(q * 5 + real * 4) * r * 1.1, y - r * 0.6 - a * (22 + heat * 26), (1 - a) * (5 + heat * 4), 0, TAU); cx.fill(); } cx.globalAlpha = 1; }
     cx.save(); cx.translate(x, y - h * 4 - jump); cx.rotate(star ? (calm ? 0 : real * 4 * e.dir) : clamp((e.col - e.x) * 0.35, -0.35, 0.35)); cx.scale(born * (1 + h * 0.28 - walk), born * (1 - h * 0.22 + walk));
+    if (boss && Myth.on) mandala(cx, r);
     enemy(cx, lookOf(e), 0, 0, r, h > 0.45); cx.restore(); cx.globalAlpha = 1;
     if (e.boss === 'mirror' && battle.mirror) piece(cx, { t: battle.mirror, l: 1 }, x + r * 1.55, y - r * 1.3, 8, false); // shows which kind it resists
     if (e.shield > 0) {
@@ -650,7 +663,7 @@ function events() {
     else if (v.k === 'meteor') spawnFx('meteor', 0.95, { x: laneX(v.col), y: foeY(v.p) });
     else if (v.k === 'ward') { spawnFx('dome', 0.8, {}); shake = Math.max(shake, 6); labels.push({ x: clamp(x, 80, W - 80), y: L.wall - 70, s: 'Thrown back!', t: 1.3, c: INK, z: 21 }); tone(330, 0.4, 'triangle', 0.13, 880); buzz(30); }
     else if (v.k === 'patch') { wall.hit = 0; labels.push({ x: W / 2, y: L.wall - 14, s: '+1 wall', t: 1, c: FILL.sq, z: 17 }); tone(660, 0.14, 'triangle', 0.05, 880); }
-    else if (v.k === 'star') { say('Golden star!', 'Catch it', INK, 1.1); banner.at = 0.76; [784, 988, 1319].forEach((f, i) => tone(f, 0.16, 'triangle', 0.1, f, i * 0.07)); buzz(20); }
+    else if (v.k === 'star') { say(Myth.words('Golden star!'), 'Catch it', INK, 1.1); banner.at = 0.76; [784, 988, 1319].forEach((f, i) => tone(f, 0.16, 'triangle', 0.1, f, i * 0.07)); buzz(20); }
     else if (v.k === 'escape') { labels.push({ x: clamp(x, 60, W - 60), y, s: 'Got away', t: 1.2, c: SOFT, z: 19 }); tone(400, 0.3, 'triangle', 0.07, 220); }
     else if (v.k === 'kill') {
       if (v.e.k === 'gold') {
@@ -1671,6 +1684,14 @@ function drawLogo() {
   const g = c.getContext('2d'), t = logoT, mx = w / 2, R = Math.min(w * 0.3, h * 0.34), my = Math.max(h * 0.5, h - R * 1.5); // sits just above the name
   g.setTransform(d, 0, 0, d, 0, 0); g.clearRect(0, 0, w, h);
   const spin = calm ? 0 : t * 0.18;
+  if (Myth.on) { // a rangoli drawn around the shapes
+    const k = clamp((t - 0.2) / 1.2, 0, 1), turn = calm ? 0 : -t * 0.07;
+    g.save(); g.translate(mx, my); g.globalAlpha = k;
+    g.rotate(turn); for (let i = 0; i < 24; i++) { const a = i * TAU / 24; g.fillStyle = i % 2 ? FILL.tri : FILL.circ; g.globalAlpha = k * 0.28; g.beginPath(); g.ellipse(Math.cos(a) * R * 1.42, Math.sin(a) * R * 1.42, R * 0.13, R * 0.055, a, 0, TAU); g.fill(); }
+    g.rotate(-turn * 2); g.fillStyle = INK; for (let i = 0; i < 36; i++) { const a = i * TAU / 36; g.globalAlpha = k * 0.22; g.beginPath(); g.arc(Math.cos(a) * R * 1.62, Math.sin(a) * R * 1.62, 2.2, 0, TAU); g.fill(); }
+    for (let i = 0; i < 8; i++) { const a = i * TAU / 8 + Math.PI / 8; g.fillStyle = FILL.hex; g.globalAlpha = k * 0.16; g.beginPath(); g.ellipse(Math.cos(a) * R * 0.62, Math.sin(a) * R * 0.62, R * 0.34, R * 0.13, a, 0, TAU); g.fill(); }
+    g.restore(); g.globalAlpha = 1;
+  }
   g.strokeStyle = LINE; g.globalAlpha = clamp((t - 0.4) * 2, 0, 1) * 0.6; g.lineWidth = 2; g.setLineDash([3, 9]);
   g.beginPath(); g.arc(mx, my, R, 0, TAU); g.stroke(); g.setLineDash([]); g.globalAlpha = 1;
   KINDS.forEach((k, i) => {

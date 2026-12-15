@@ -55,8 +55,8 @@ const TX = (() => {
     else t = game.mode === 'local' ? `${who(g.turn)}'s turn` : 'Your turn';
     el('txStatus').textContent = t;
     const p = sel >= 0 && g.board[sel], S = p && T.SHAPES[p.t];
-    el('txInfo').innerHTML = game.mode === 'tutor' ? (g.over ? '' : step().say || '') : cover ? '' : p ? `<b class="t">${S.name}${p.frozen ? ' (frozen)' : ''}</b> ${S.moves} ${S.attack}${T.linked(g, sel) ? ' <em>Next to a hexagon: +1 reach, can’t be frozen.</em>' : ''}`
-      : g.over ? '' : human() ? 'Tap one of your shapes to see where it can move and attack.' : '';
+    el('txInfo').innerHTML = Myth.tactics(game.mode === 'tutor' ? (g.over ? '' : step().say || '') : cover ? '' : p ? `<b class="t">${S.name}${p.frozen ? ' (frozen)' : ''}</b> ${S.moves} ${S.attack}${T.linked(g, sel) ? ' <em>Next to a hexagon: +1 reach, can’t be frozen.</em>' : ''}`
+      : g.over ? '' : human() ? 'Tap one of your shapes to see where it can move and attack.' : '');
     const pent = p && p.t === 'pent' && p.side === g.turn && human() && T.actionsOf(g, sel).some(a => a.kind === 'mine');
     el('txMine').hidden = !pent; el('txMine').classList.toggle('on', mineMode);
     el('txMine').textContent = mineMode ? 'Laying a mine' : 'Lay a mine';
@@ -181,10 +181,10 @@ const TX = (() => {
       <p class="hint">Paid wins: up to 3 a day.</p>`, 'sheet');
   }
   function rules() {
-    show(`${bar('How to play', 'Destroy the enemy square to win')}
+    show(Myth.tactics(`${bar('How to play', 'Destroy the enemy square to win')}
       <p class="hint">Each turn, do one thing with one shape: move it, or use its attack. Moving never takes a shape. One hit destroys a shape. Lose your square, or every other shape, and you lose. ${T.DRAW / 2} turns each with no hit is a draw.</p>
       <div class="ups">${Object.entries(T.SHAPES).map(([k, S]) => `<div class="perk"><canvas data-shape="${k}"></canvas><span><b>${S.name}</b>Moves: ${S.moves.toLowerCase()} ${S.attack}</span></div>`).join('')}</div>
-      <p class="hint">Mines are hidden from the other side. A frozen shape can't act on its next turn.</p>`, 'sheet');
+      <p class="hint">Mines are hidden from the other side. A frozen shape can't act on its next turn.</p>`), 'sheet');
   }
   const start = (mode, level) => { const o = own(); if (mode !== 'link') o.cur = null; open(T.newGame(), { mode, level, me: 0, id: mode === 'link' ? Math.random().toString(36).slice(2, 8) : '' }); };
 

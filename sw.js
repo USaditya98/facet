@@ -1,6 +1,6 @@
 // Online: fetch the latest files. Offline or slow: use the saved copy.
 const CACHE = 'facet-v1';
-const FILES = ['./', 'style.css', 'fonts/manrope.woff2', 'portal.js', 'audio.js', 'core.js', 'ui.js', 'tactics.js', 'tactics-ui.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
+const FILES = ['./', 'style.css', 'fonts/manrope.woff2', 'portal.js', 'audio.js', 'core.js', 'myth.js', 'ui.js', 'tactics.js', 'tactics-ui.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png', 'icons/apple-touch-icon.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
