@@ -1,7 +1,7 @@
 'use strict';
 /* Game rules only: no drawing, no DOM. Shared by the app and tools/simulate.js. */
 const Core = (() => {
-  const VERSION = '3.4'; // set by tools/release.js; must match ui.js
+  const VERSION = '3.5'; // set by tools/release.js; must match ui.js
   const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 50, EVOLVE = 10, STAGES = 4;
 
   const TYPES = {
@@ -100,7 +100,20 @@ const Core = (() => {
     hush: { name: 'The Hush', hp: 0.85, text: 'Switches off every shape in its column for a moment. Spread your damage out.' },
     furnace: { name: 'The Furnace', hp: 0.9, text: 'The more you hurt it, the faster it runs. Slow it with diamonds and guard every column.' },
     mirror: { name: 'The Mirror', hp: 0.85, text: 'Takes half damage from the kind of attacker you have most of. Mix your shapes.' },
+    // Giants: bigger and tougher, from sector 7. Their tricks live in hurt(), act() and step().
+    colossus: { name: 'The Colossus', giant: true, hp: 1.1, text: 'Stone plates cut all damage by 30% until it falls below half health.' },
+    hydra: { name: 'The Hydra', giant: true, hp: 1.35, text: 'Grows a new head at two thirds and at one third of its health. Each head walks down a column of its own.' },
+    tide: { name: 'The Tide', giant: true, hp: 1.1, text: 'Every five seconds it surges every enemy forward. Kill fast, or slow them all.' },
+    eclipse: { name: 'The Eclipse', giant: true, hp: 1.1, text: 'Every six seconds it switches off your two strongest shapes. Spread your strength.' },
+    wraith: { name: 'The Wraith', giant: true, hp: 0.95, text: 'Fades out for a moment every few seconds, and nothing can hit it then.' },
+    juggernaut: { name: 'The Juggernaut', giant: true, hp: 1.1, text: 'Gets faster every time it changes column, and cannot be pulled back.' },
+    legion: { name: 'The Legion', giant: true, hp: 1.3, text: 'Calls a tank into a column beside it every six seconds.' },
+    shifter: { name: 'The Shifter', giant: true, hp: 1.2, text: 'Every five seconds it shrugs off 70% of the damage from one kind of shape. Mix your attackers.' },
+    aegis: { name: 'The Aegis', giant: true, hp: 1.1, text: 'Every five seconds it shields itself and every enemy near it.' },
+    siegebreaker: { name: 'The Siegebreaker', giant: true, hp: 1.25, text: 'Stops halfway down and shells your wall every four seconds until it falls.' },
   };
+  // Sectors 1 to 6 meet the first six bosses; sectors 7 to 16 meet the giants; after that all sixteen take turns.
+  const FIRST_BOSSES = Object.keys(BOSSES).filter(k => !BOSSES[k].giant), GIANTS = Object.keys(BOSSES).filter(k => BOSSES[k].giant);
   const SHIELD = 14;
   const UPGRADES = {
     power: { name: 'Damage', value: l => `+${l * 12}%`, max: 60, cost: l => Math.ceil(3 * 1.35 ** l), text: l => `All damage +${l * 12}%` },
@@ -135,7 +148,48 @@ const Core = (() => {
     warm: { name: 'Warm-up', text: 'Each merge before a fight adds 3% damage in that fight, up to 30%.' },
     patch: { name: 'Patchwork', text: 'Every fifteenth enemy you destroy repairs the wall by 1.' },
     squad: { name: 'Squad goals', text: 'Any kind of shape you have four or more of deals 20% more damage.' },
+    // Added in 3.5. "icon" borrows a picture from elsewhere in the game.
+    sharp: { name: 'Sharpened points', icon: 'crit', text: 'Triangles, and fusions made with them, deal 30% more damage.' },
+    heavy: { name: 'Heavy shells', icon: 'nova', text: 'Circles, and fusions made with them, deal 30% more damage.' },
+    focus: { name: 'Focused light', icon: 'zap', text: 'Diamonds, and fusions made with them, deal 30% more damage.' },
+    charge: { name: 'Bigger charges', icon: 'merges', text: 'Pentagons, and fusions made with them, deal 30% more damage.' },
+    lucky: { name: 'Lucky strikes', icon: 'golds', text: 'Every attack has an extra 5% chance to deal triple damage.' },
+    overkill: { name: 'Overkill', icon: 'twin', text: 'Damage left over after a kill carries on to the next enemy in that column.' },
+    bleed: { name: 'Bleeding edge', icon: 'finisher', text: 'Triangle hits make enemies bleed for another quarter of the hit over two seconds.' },
+    giant: { name: 'Giant killer', icon: 'level', text: 'Tanks, armoured, siege and warden enemies take 40% more damage.' },
+    chain: { name: 'Chain lightning', icon: 'thunder', text: 'Every tenth enemy you destroy sends lightning into three others.' },
+    momentum: { name: 'Momentum', icon: 'streak', text: 'Each kill in a streak adds 3% damage, up to 30%.' },
+    interest: { name: 'Interest', icon: 'bounty', text: "Clearing a wave adds 5% of your unspent energy, up to the wave's own reward." },
+    bargain: { name: 'Bargain', icon: 'gem', text: 'Shapes cost 10% less.' },
+    recycle: { name: 'Recycling', icon: 'refund', text: 'Selling a shape pays 90% of its cost instead of 60%.' },
+    fluke: { name: 'Lucky merge', icon: 'merges', text: '8% of merges jump an extra level.' },
+    bounty: { name: 'Bounty', icon: 'bounty', text: 'Enemies give 25% more energy.' },
+    loot: { name: 'Boss loot', icon: 'bosses', text: 'Beating a boss gives 3 more shards.' },
+    starlight: { name: 'Starlight', icon: 'star', text: 'Golden stars appear twice as often.' },
+    grit: { name: 'Grit', icon: 'stand', text: 'After a lost wave, all damage is up 30% until you win again.' },
+    stock: { name: 'Good stock', icon: 'freeroll', text: 'Rerolls cost half as much.' },
+    partners: { name: 'Partners', icon: 'kin', text: 'A shape with the same kind of shape beside it deals 15% more damage.' },
+    thick: { name: 'Thick walls', icon: 'core', text: 'Your wall is 6 stronger.' },
+    regen: { name: 'Mortar', icon: 'mender', text: 'During a fight the wall repairs by 1 every eight seconds.' },
+    cold: { name: 'Cold front', icon: 'chill', text: 'All enemies move 10% slower.' },
+    tar: { name: 'Tar pits', icon: 'lock', text: 'Enemies in the last third of a column move 30% slower.' },
+    thorns: { name: 'Thorns', icon: 'spikes', text: 'Enemies that reach the wall do 1 less damage.' },
+    shock: { name: 'Shock wall', icon: 'zap', text: 'When the wall is hit, every enemy is slowed by half for two seconds.' },
+    breaker: { name: 'Shieldbreaker', icon: 'clean', text: 'Every shield blocks half as many hits.' },
+    silence: { name: 'Silence', icon: 'ward', text: 'Shapes that get switched off come back twice as fast.' },
+    stall: { name: 'Stall', icon: 'lock', text: 'Enemies wait three seconds before they start walking.' },
+    chains: { name: 'Heavy chains', icon: 'bosses', text: 'Bosses move 25% slower.' },
   };
+  // The perk road: three lanes, one stop per boss. From your lane you can step to the same lane or one next to it.
+  // When a lap ends the road starts again, and only perks you do not have yet are offered.
+  const LANES = [
+    { name: 'Attack', perks: ['twin', 'sharp', 'flanks', 'heavy', 'focus', 'lone', 'charge', 'finisher', 'bleed', 'wide', 'giant', 'hunter', 'lucky', 'rush', 'overkill', 'meteor', 'thunder'] },
+    { name: 'Craft', perks: ['refund', 'freeroll', 'bounty', 'stock', 'warm', 'partners', 'bargain', 'golden', 'fluke', 'squad', 'recycle', 'interest', 'starlight', 'grit', 'momentum', 'loot', 'spectrum'] },
+    { name: 'Guard', perks: ['mender', 'patch', 'thorns', 'cold', 'ward', 'stall', 'spikes', 'thick', 'tar', 'chill', 'breaker', 'silence', 'regen', 'shock', 'chains', 'stand', 'chain'] },
+  ];
+  const ROAD_LEN = LANES[0].perks.length;
+  // Daily puzzles keep drawing from the perks that existed when they began, so every day's puzzle stays the same.
+  const DAILY_PERKS = Object.keys(PERKS).slice(0, Object.keys(PERKS).indexOf('sharp'));
 
   // Achievements: three tiers each. "at" reads progress straight from the save wherever it can,
   // so things done before achievements existed still count.
@@ -195,14 +249,14 @@ const Core = (() => {
   const power = l => 2.15 ** (l - 1);
   const cost = l => 10 * COST_GROW ** (l - 1); // since 2.6 levels cost less each, so shapes can finish evolving (level 40) during the campaign
   const rowsOf = s => { if (s.v !== 2) throw Error('This save needs upgradeSave first'); return 2 + s.up.rows; };
-  const maxHp = s => 10 + s.up.core * 3;
+  const maxHp = s => 10 + s.up.core * 3 + (s.perks && s.perks.includes('thick') ? 6 : 0);
   const ampOf = p => (0.2 + 0.03 * p.l) * growth(p) * (form(p) === 'a' ? 1.8 : 1) * mods(p).amp;
   const earnOf = p => 0.04 * p.l * growth(p) * (form(p) === 'a' ? 1.75 : 1) * mods(p).earn;
 
   function newGame() {
     const s = {
       v: 2, grid: 2, w: 0, top: 0, hp: 10, energy: 45, shards: 0, board: Array(COLS * MAX_ROWS).fill(null),
-      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, warm: 0, mode: 'normal', lost: 0, taught: [], merges: 0, medals: {}, stats: { best: 1, evolved: 0, kills: 0, clean: 0, streak: 0, pure: 0, few: 0, golds: 0, fused: 0, dry: 0, wins: 0, losses: 0, duels: [] }, sound: true, seen: Date.now(), climb: 1,
+      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, warm: 0, mode: 'normal', lost: 0, taught: [], merges: 0, medals: {}, stats: { best: 1, evolved: 0, kills: 0, clean: 0, streak: 0, pure: 0, few: 0, golds: 0, fused: 0, dry: 0, wins: 0, losses: 0, duels: [] }, sound: true, seen: Date.now(), climb: 1, road: { row: 0, lane: 1, lap: 0 },
     };
     s.offers = [{ t: 'tri', l: 1 }, { t: 'tri', l: 1 }, { t: 'circ', l: 1 }];
     return s;
@@ -212,6 +266,8 @@ const Core = (() => {
   function upgradeSave(old) {
     if (!old || !Array.isArray(old.board) || (old.v !== 1 && old.v !== 2)) return null;
     const fresh = newGame(), s = { ...fresh, ...old, v: 2, up: { ...fresh.up, ...old.up }, board: fresh.board };
+    // Saves from before the perk road start it as far along as the perks they already have, in the middle lane.
+    if (!old.road) s.road = { row: Math.min((old.perks || []).length, ROAD_LEN - 1), lane: 1, lap: 0 };
     // Boards used to start with three rows. Anyone from then keeps every row they had.
     s.grid = 2; if (!old.grid) s.up.rows = Math.min(UPGRADES.rows.max, s.up.rows + 1);
     const wide = old.v === 1 ? 5 : COLS;
@@ -226,25 +282,35 @@ const Core = (() => {
 
   /* ---------- perks ---------- */
   const has = (s, k) => s.perks.includes(k);
-  const perkPool = s => Object.keys(PERKS).filter(k => !has(s, k) && (PERKS[k].sector || 1) <= sectorOf(s.top));
+  const perkPool = s => Object.keys(PERKS).filter(k => !has(s, k));
   // Worked out from progress, so bases that beat bosses before perks existed get their picks too.
   const perksOwed = s => s.ch ? 0 : Math.min(perkPool(s).length, Math.max(0, Math.floor(s.top / WAVES) - s.perks.length));
-  // The same three stay on offer until one is taken, even after reopening the app.
-  function perkChoices(s) {
-    const r = mulberry(s.seed + s.perks.length * 101), pool = perkPool(s);
-    for (let i = pool.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [pool[i], pool[j]] = [pool[j], pool[i]]; }
-    return pool.slice(0, 3);
+  // The stops you can choose next: {k, row, lane}. Rows you already own completely are skipped;
+  // if every perk in reach is owned, anything left in that row is offered instead.
+  function roadChoices(s) {
+    const at = s.road || { row: 0, lane: 1 };
+    for (let n = 0; n < ROAD_LEN; n++) {
+      const row = (at.row + n) % ROAD_LEN, stop = lane => ({ k: LANES[lane].perks[row], row, lane });
+      let o = [at.lane - 1, at.lane, at.lane + 1].filter(l => l >= 0 && l < 3).map(stop).filter(q => !has(s, q.k));
+      if (!o.length) o = [0, 1, 2].map(stop).filter(q => !has(s, q.k));
+      if (o.length) return o;
+    }
+    return [];
   }
+  const perkChoices = s => roadChoices(s).map(q => q.k);
   function takePerk(s, k) {
-    if (!perksOwed(s) || !perkChoices(s).includes(k)) return false;
-    s.perks.push(k); return true;
+    const q = perksOwed(s) && roadChoices(s).find(o => o.k === k); if (!q) return false;
+    s.perks.push(k); s.road = { row: (q.row + 1) % ROAD_LEN, lane: q.lane, lap: ((s.road && s.road.lap) || 0) + (q.row + 1 === ROAD_LEN ? 1 : 0) };
+    if (k === 'thick') s.hp += 6;
+    return true;
   }
 
   const unlocked = s => Object.keys(TYPES).filter(t => TYPES[t].sector <= sectorOf(s.top));
   const topLevel = s => Math.max(1, ...s.board.map(p => p ? p.l : 0));
   // Offers keep pace with the base, so late play never needs hundreds of tiny buys.
   const offerLevel = s => Math.max(1, topLevel(s) - 3);
-  const rerollCost = s => has(s, 'freeroll') && !s.rolled ? 0 : Math.ceil(cost(offerLevel(s)) * 0.3);
+  const rerollCost = s => has(s, 'freeroll') && !s.rolled ? 0 : Math.ceil(cost(offerLevel(s)) * 0.3 * (has(s, 'stock') ? 0.5 : 1));
+  const priceOf = (s, l) => cost(l) * (has(s, 'bargain') ? 0.9 : 1);
   function offer(s, rand = Math.random) {
     const bag = [];
     for (const t of unlocked(s)) for (let i = 0; i < ({ tri: 4, circ: 3, dia: 3, sq: 2, hex: 2, pent: 3 })[t]; i++) bag.push(t);
@@ -275,6 +341,8 @@ const Core = (() => {
     const p = s.board[cell]; if (!canEvolve(p) || !FORMS[p.t][stage(p)]['abc'.indexOf(f)]) return false;
     p.f = (p.f || '') + f; s.stats.evolved++; return true;
   }
+  // Lucky merge: now and then a merge skips a level.
+  const fluke = (s, p, rand = Math.random) => { if (has(s, 'fluke') && p.l < MAX_LEVEL - 1 && rand() < 0.08) { p.l++; s.flukes = (s.flukes || 0) + 1; } return p; };
   const refundOf = (s, cell, l) => has(s, 'refund') && cell < COLS ? cost(l) * 0.25 : 0;
   // src is {offer:i} or {cell:i}. Returns 'place' | 'merge' | 'swap' | 'poor' | 'full' | null
   function drop(s, src, cell, rand) {
@@ -283,10 +351,10 @@ const Core = (() => {
     if (src.offer !== undefined) {
       const o = s.offers[src.offer];
       if (!o) return null;
-      if (s.energy < cost(o.l)) return 'poor';
+      if (s.energy < priceOf(s, o.l)) return 'poor';
       if (there && !same(there, o)) return 'full';
-      s.energy -= cost(o.l);
-      s.board[cell] = there ? merged(there, o) : { t: o.t, l: o.l };
+      s.energy -= priceOf(s, o.l);
+      s.board[cell] = there ? fluke(s, merged(there, o), rand) : { t: o.t, l: o.l };
       s.stats.best = Math.max(s.stats.best, s.board[cell].l);
       if (there) { s.merges++; s.warm++; s.energy += refundOf(s, cell, o.l); }
       s.offers[src.offer] = offer(s, rand);
@@ -295,12 +363,12 @@ const Core = (() => {
     if (src.cell === cell) return null;
     const p = s.board[src.cell];
     if (!p) return null;
-    if (same(p, there)) { s.board[cell] = merged(there, p); s.board[src.cell] = null; s.stats.best = Math.max(s.stats.best, p.l + 1); s.merges++; s.warm++; s.energy += refundOf(s, cell, p.l); return 'merge'; }
+    if (same(p, there)) { s.board[cell] = fluke(s, merged(there, p), rand); s.board[src.cell] = null; s.stats.best = Math.max(s.stats.best, p.l + 1); s.merges++; s.warm++; s.energy += refundOf(s, cell, p.l); return 'merge'; }
     s.board[cell] = p; s.board[src.cell] = there;
     return there ? 'swap' : 'place';
   }
-  const sellValue = p => Math.floor(cost(p.l) * 0.6 * (fused(p) ? 2 : 1));
-  function sell(s, cell) { const p = s.board[cell]; if (!p) return 0; s.board[cell] = null; const v = sellValue(p); s.energy += v; return v; }
+  const sellValue = (p, s) => Math.floor(cost(p.l) * (s && has(s, 'recycle') ? 0.9 : 0.6) * (fused(p) ? 2 : 1));
+  function sell(s, cell) { const p = s.board[cell]; if (!p) return 0; s.board[cell] = null; const v = sellValue(p, s); s.energy += v; return v; }
 
   function neighbours(i) {
     const c = i % COLS, out = [];
@@ -338,6 +406,10 @@ const Core = (() => {
     if (has(s, 'flanks') && (i % COLS === 0 || i % COLS === COLS - 1)) b += 0.5;
     if (has(s, 'squad') && s.board.filter(p => p && p.t === me.t).length >= 4) b += 0.2;
     if (has(s, 'spectrum') && new Set(s.board.filter(Boolean).map(p => p.t)).size >= 5) b *= 1.25;
+    if (has(s, 'partners') && near.some(j => s.board[j] && s.board[j].t === me.t)) b += 0.15;
+    const kind = TYPES[me.t].from || [me.t];
+    for (const [perk, t] of [['sharp', 'tri'], ['heavy', 'circ'], ['focus', 'dia'], ['charge', 'pent']]) if (has(s, perk) && kind.includes(t)) b *= 1.3;
+    if (has(s, 'grit') && s.lost > 0) b *= 1.3;
     return b;
   }
   const HIT = { tria: 3, trib: 0.62, tric: 0.85, circc: 0.9, diaa: 1.4, diac: 1.1, penta: 2.5, pentb: 0.6 }, RATE = { tria: 0.42, trib: 2, penta: 0.5, pentb: 2 };
@@ -383,7 +455,7 @@ const Core = (() => {
     return list;
   }
 
-  const bossOf = w => Object.keys(BOSSES)[(sectorOf(w) - 1) % 6];
+  const bossOf = w => { const n = sectorOf(w) - 1; return n < 6 ? FIRST_BOSSES[n] : n < 16 ? GIANTS[n - 6] : Object.keys(BOSSES)[n % 16]; };
   // Enemy kinds that appear for the first time in wave w.
   const firsts = [];
   function introduces(w) {
@@ -395,7 +467,7 @@ const Core = (() => {
   }
 
   // The longer it is since the last golden star, the likelier the next one, so nobody waits for ever.
-  const goldChance = s => s.ch || s.w < 3 || s.w % WAVES === WAVES - 1 ? 0 : 0.04 + 0.012 * s.stats.dry + s.board.reduce((a, p) => a + (p && p.t === 'sq' ? mods(p).bait : 0), 0);
+  const goldChance = s => s.ch || s.w < 3 || s.w % WAVES === WAVES - 1 ? 0 : (0.04 + 0.012 * s.stats.dry + s.board.reduce((a, p) => a + (p && p.t === 'sq' ? mods(p).bait : 0), 0)) * (has(s, 'starlight') ? 2 : 1);
   function startBattle(s, rand = Math.random) {
     const star = rand() < goldChance(s) ? { at: 2 + rand() * 5, dir: rand() < 0.5 ? 1 : -1, p: 0.2 + rand() * 0.25 } : null;
     if (!s.ch) s.stats.dry = star ? 0 : s.stats.dry + 1;
@@ -404,14 +476,19 @@ const Core = (() => {
     const warm = has(s, 'warm') ? 1 + Math.min(0.3, 0.03 * s.warm) : 1; s.warm = 0;
     const lucky = s.board.reduce((a, p) => a + (p ? mods(p).lucky : 0), 0);
     const army = {}; for (const p of s.board) if (p && TYPES[p.t].dmg) army[p.t] = (army[p.t] || 0) + 1 + p.l / 100;
-    return { heat: [], mines: [], mirror: Object.keys(army).sort((x, y) => army[y] - army[x])[0], count: s.board.map(() => 0), rapid: s.board.map(() => 0), sums: [], warm, lucky, warded: false, meteor: has(s, 'meteor'), w: s.w, t: 0, spawn, next: 0, en: [], shots: [], cool: s.board.map(() => rand() * 0.4), jam: s.board.map(() => 0), base, per: pay / sum, total: pay, earned: 0, killed: 0, run: 0, last: -9, leaked: false, star, ev: [], over: null, rand };
+    const perks = new Set(s.perks), bonus = perks.has('bounty') ? 1.25 : 1;
+    return { perks, kinds: [...new Set(s.board.filter(p => p && TYPES[p.t].dmg).flatMap(p => TYPES[p.t].from || [p.t]))], mend: 0, heat: [], mines: [], mirror: Object.keys(army).sort((x, y) => army[y] - army[x])[0], count: s.board.map(() => 0), rapid: s.board.map(() => 0), sums: [], warm, lucky, warded: false, meteor: has(s, 'meteor'), w: s.w, t: 0, spawn, next: 0, en: [], shots: [], cool: s.board.map(() => rand() * 0.4), jam: s.board.map(() => 0), base, per: pay * bonus / sum, total: pay * bonus, earned: 0, killed: 0, run: 0, last: -9, leaked: false, star, ev: [], over: null, rand };
   }
 
   function hurt(s, b, e, d, quiet, o = {}) {
-    if (e.dead) return;
+    if (e.dead || (e.faded && e.boss)) return; // a faded boss cannot be touched at all
     e.hitAt = b.t;
     if (e.shield > 0) { e.shield--; b.ev.push({ k: e.shield ? 'block' : e.boss ? 'unshield' : 'pop', e }); return; }
-    const m = o.m || {}, crit = b.rand() < s.up.crit * 0.03 + (m.crit || 0) + (o.spark || 0);
+    const m = o.m || {}, crit = b.rand() < s.up.crit * 0.03 + (m.crit || 0) + (o.spark || 0) + (b.perks.has('lucky') ? 0.05 : 0);
+    if (e.boss === 'colossus' && e.hp > e.max / 2) d *= 0.7;
+    if (e.boss === 'shifter' && o.t && (TYPES[o.t].from || [o.t]).includes(e.resist)) d *= 0.3;
+    if (b.perks.has('giant') && (e.k === 'tank' || e.k === 'armor' || e.k === 'siege' || e.k === 'warden')) d *= 1.4;
+    if (b.perks.has('momentum')) d *= 1 + Math.min(0.3, 0.03 * (b.t - b.last < 1.3 ? b.run : 0));
     if (m.boss && e.k === 'boss') d *= m.boss;
     if (m.weak && e.hp < e.max / 2) d *= m.weak;
     if (e.brittle > 0) d *= 1.15;
@@ -421,12 +498,18 @@ const Core = (() => {
     if (e.k === 'boss' && has(s, 'hunter')) d *= 1.75;
     if (e.armor && !o.pierce) d = Math.max(d * 0.2, d - e.armor);
     e.hp -= d; e.flash = 0.1;
+    const spare = -e.hp;
     if (e.k !== 'boss' && e.hp < e.max * 0.2 && has(s, 'finisher')) e.hp = 0;
+    if (b.perks.has('bleed') && !o.burn && o.t && (TYPES[o.t].from || [o.t]).includes('tri') && !e.shield) { e.burn = Math.max(e.burnT > 0 ? e.burn : 0, d * 0.125); e.burnT = 2; }
     b.ev.push({ k: 'hit', e, crit, quiet, burn: o.burn });
     if (e.hp > 0) {
+      if (e.boss === 'hydra') for (const [cut, n] of [[2 / 3, 1], [1 / 3, 2]]) if (e.hp <= e.max * cut && (e.heads || 0) < n) {
+        e.heads = n; const col = e.col === 0 ? 1 : e.col === COLS - 1 ? COLS - 2 : e.col + (n === 1 ? -1 : 1);
+        const head = foe(b, { k: 'tank', col }, e.p, 0, e.x); head.hp = head.max = e.max * 0.12; b.en.push(head); b.ev.push({ k: 'call', e });
+      }
       if (e.boss && !e.turned && e.hp <= e.max / 2) {
         e.turned = true;
-        if (e.boss === 'bulwark') { e.shield = SHIELD; e.slowT = 0; b.ev.push({ k: 'shield', e }); }
+        if (e.boss === 'bulwark') { e.shield = b.perks.has('breaker') ? SHIELD / 2 : SHIELD; e.slowT = 0; b.ev.push({ k: 'shield', e }); }
         if (e.boss === 'cleave') {
           const at = e.col, twin = foe(b, { k: 'boss', boss: 'cleave', col: Math.min(COLS - 1, at + 1) }, e.p, e.worth / 2, e.x);
           e.col = Math.max(0, at - 1); e.worth /= 2; e.hp /= 2; e.max = e.hp; e.half = true;
@@ -445,6 +528,12 @@ const Core = (() => {
     b.ev.push({ k: 'kill', e, gain, run: b.run, lucky });
     if (m.shatter) { b.ev.push({ k: 'shatter', e }); for (const q of b.en.slice()) if (!q.dead && Math.abs(q.col - e.col) <= 1 && Math.abs(q.p - e.p) < 0.16) hurt(s, b, q, e.max * m.shatter, true); }
     if (has(s, 'patch') && b.killed % 15 === 0 && s.hp < maxHp(s)) { s.hp++; b.ev.push({ k: 'patch' }); }
+    if (b.perks.has('overkill') && spare > 0 && e.k !== 'gold') { const q = front(b, q => q !== e && !q.dead && q.col === e.col); if (q) hurt(s, b, q, spare, true); }
+    if (b.perks.has('chain') && b.killed % 10 === 0) {
+      const rest = b.en.filter(q => !q.dead && q !== e && q.p > 0.02 && q.col >= 0), who = [];
+      while (who.length < 3 && rest.length) who.push(rest.splice(Math.floor(b.rand() * rest.length), 1)[0]);
+      if (who.length) { b.ev.push({ k: 'thunder', who }); for (const q of who) hurt(s, b, q, b.base * 1.5, true); }
+    }
     if (has(s, 'thunder') && b.killed % 12 === 0) {
       const who = b.en.filter(q => !q.dead && q.p > 0.02); b.ev.push({ k: 'thunder', who });
       for (const q of who) hurt(s, b, q, b.base * 0.9, true);
@@ -456,14 +545,16 @@ const Core = (() => {
   }
   function foe(b, q, p = 0, worth, x) {
     const E = ENEMIES[q.k], hp = (q.hp || E.hp) * b.base;
-    return { k: q.k, col: q.col, x: x === undefined ? q.col : x, p, hp, max: hp, spd: E.spd / 9, leak: Math.round(E.leak * (1 + (sectorOf(b.w) - 1) * 0.3)), armor: E.armor ? b.base * 0.14 : 0,
+    const spd = E.spd / 9 * (b.perks.has('cold') && q.k !== 'gold' ? 0.9 : 1) * (q.boss && b.perks.has('chains') ? 0.75 : 1);
+    return { k: q.k, col: q.col, x: x === undefined ? q.col : x, p, hp, max: hp, spd, leak: Math.round(E.leak * (1 + (sectorOf(b.w) - 1) * 0.3)), armor: E.armor ? b.base * 0.14 : 0,
       worth: worth === undefined ? (q.hp || E.hp) : worth, slow: 0, slowT: 0, flash: 0, dead: false, hop: 3.5,
-      boss: q.boss, act: q.k === 'medic' ? 0.8 : 2.5, shield: q.boss === 'bulwark' ? SHIELD : 0, turned: false, burn: 0, burnT: 0, tick: 0, brittle: 0, stop: 0, grip: 1, hitAt: 0, faded: false };
+      boss: q.boss, act: q.k === 'medic' ? 0.8 : 2.5, shield: q.boss === 'bulwark' ? (b.perks.has('breaker') ? SHIELD / 2 : SHIELD) : 0, turned: false, burn: 0, burnT: 0, tick: 0, brittle: 0, stop: 0, grip: 1, hitAt: 0, faded: false };
   }
   // Special moves. "act" counts down to the next one.
   function act(s, b, e) {
     const column = () => { const o = []; for (let r = 0; r < rowsOf(s); r++) { const i = r * COLS + e.col; if (s.board[i] && TYPES[s.board[i].t].rate && !around(s, i, 'guard')) o.push(i); } return o; };
     e.act = 1.6;
+    const quiet = b.perks.has('silence') ? 0.5 : 1, guard = n => b.perks.has('breaker') ? Math.ceil(n / 2) : n;
     if (e.k === 'medic') {
       const who = b.en.filter(q => q !== e && !q.dead && !q.boss && q.k !== 'medic' && q.k !== 'gold' && q.hp < q.max && Math.abs(q.col - e.col) <= 1 && Math.abs(q.p - e.p) < 0.4);
       for (const q of who) q.hp = Math.min(q.max, q.hp + q.max * 0.12);
@@ -471,7 +562,7 @@ const Core = (() => {
     } else if (e.k === 'jammer') {
       e.act = 3;
       const i = column().find(q => b.jam[q] <= 0);
-      if (i !== undefined) { b.jam[i] = 1.8; b.ev.push({ k: 'jam', e, cells: [i] }); }
+      if (i !== undefined) { b.jam[i] = 1.8 * quiet; b.ev.push({ k: 'jam', e, cells: [i] }); }
     } else if (e.k === 'hopper') {
       e.act = 2; e.col = e.col === 0 ? 1 : e.col === COLS - 1 ? COLS - 2 : e.col + (b.rand() < 0.5 ? -1 : 1); b.ev.push({ k: 'leap', e });
     } else if (e.k === 'siege') {
@@ -481,15 +572,35 @@ const Core = (() => {
       e.faded = !e.faded; e.act = e.faded ? 1.2 : 2.2; b.ev.push({ k: 'fade', e });
     } else if (e.k === 'warden') {
       e.act = 2.8; const who = b.en.filter(q => q !== e && !q.dead && !q.boss && q.k !== 'gold' && q.k !== 'warden' && !q.shield && Math.abs(q.col - e.col) <= 1 && Math.abs(q.p - e.p) < 0.4);
-      for (const q of who) q.shield = 2; if (who.length) b.ev.push({ k: 'bless', e, who });
+      for (const q of who) q.shield = guard(2); if (who.length) b.ev.push({ k: 'bless', e, who });
     } else if (e.boss === 'brood') {
       e.act = 4.2;
       for (const d of [-1, 0, 1]) if (e.col + d >= 0 && e.col + d < COLS) b.en.push(foe(b, { k: 'swarm', col: e.col + d }, e.p, 0, e.x));
       b.ev.push({ k: 'call', e });
     } else if (e.boss === 'hush') {
       e.act = 4.5;
-      const cells = column(); for (const i of cells) b.jam[i] = 2.4;
+      const cells = column(); for (const i of cells) b.jam[i] = 2.4 * quiet;
       b.ev.push({ k: 'jam', e, cells, all: true });
+    } else if (e.boss === 'tide') {
+      e.act = 5; for (const q of b.en) if (!q.dead && q !== e && q.k !== 'gold' && q.p > 0.02) q.p = Math.min(0.95, q.p + 0.06);
+      b.ev.push({ k: 'surge', e });
+    } else if (e.boss === 'eclipse') {
+      e.act = 6; const live = []; for (let i = 0; i < rowsOf(s) * COLS; i++) if (s.board[i] && TYPES[s.board[i].t].rate && !around(s, i, 'guard')) live.push(i);
+      const cells = live.sort((x, y) => damage(s, y) * rateOf(s, s.board[y], y) - damage(s, x) * rateOf(s, s.board[x], x)).slice(0, 2);
+      for (const i of cells) b.jam[i] = 3 * quiet; if (cells.length) b.ev.push({ k: 'jam', e, cells, all: true });
+    } else if (e.boss === 'wraith') {
+      e.faded = !e.faded; e.act = e.faded ? 1.4 : 3; b.ev.push({ k: 'fade', e });
+    } else if (e.boss === 'legion') {
+      e.act = 6; const col = e.col === 0 ? 1 : e.col === COLS - 1 ? COLS - 2 : e.col + (b.rand() < 0.5 ? -1 : 1);
+      const t = foe(b, { k: 'tank', col }, e.p, 0, e.x); t.hp = t.max = e.max * 0.06; b.en.push(t); b.ev.push({ k: 'call', e });
+    } else if (e.boss === 'shifter') {
+      e.act = 5; const k = b.kinds.length ? b.kinds[(b.kinds.indexOf(e.resist) + 1) % b.kinds.length] : null; e.resist = k; if (k) b.ev.push({ k: 'shift', e, t: k });
+    } else if (e.boss === 'aegis') {
+      e.act = 5; const who = b.en.filter(q => !q.dead && q !== e && q.k !== 'gold' && !q.boss && Math.abs(q.col - e.col) <= 2 && Math.abs(q.p - e.p) < 0.5);
+      for (const q of who) q.shield = Math.max(q.shield, guard(2)); e.shield = Math.max(e.shield, guard(3)); b.ev.push({ k: 'bless', e, who: [...who, e] });
+    } else if (e.boss === 'siegebreaker') {
+      e.act = 0.2; if (e.p < 0.5) return;
+      e.act = 4; e.shell = Math.max(2, Math.round(maxHp(s) * 0.12)); s.hp -= e.shell; b.leaked = true; b.ev.push({ k: 'shell', e, n: e.shell });
     } else e.act = 1e9;
   }
   const front = (b, ok) => b.en.reduce((m, e) => !e.dead && !e.faded && e.p > 0.02 && ok(e) && (!m || e.p + (e.k === 'gold') > m.p + (m.k === 'gold')) ? e : m, null);
@@ -586,7 +697,7 @@ const Core = (() => {
         for (const q of b.en.slice()) if (!q.dead && Math.abs(q.col - at.col) <= span && Math.abs(q.p - at.p) < deep) {
           const d = (q === at || big ? h.d : h.d * 0.65) * (nova ? 1.5 : 1);
           if (!q.shield && q.k !== 'gold') {
-            if (h.f === 'c') { q.p = Math.max(0.03, q.p - (q.k === 'boss' ? 0.012 : 0.055) * q.grip); q.grip *= 0.82; } // each pull is weaker, so nothing is held for ever
+            if (h.f === 'c' && q.boss !== 'juggernaut') { q.p = Math.max(0.03, q.p - (q.k === 'boss' ? 0.012 : 0.055) * q.grip); q.grip *= 0.82; } // each pull is weaker, so nothing is held for ever
             if (h.m.drag) { q.slow = Math.max(q.slowT > 0 ? q.slow : 0, h.m.drag * (q.k === 'boss' ? 0.5 : 1)); q.slowT = Math.max(q.slowT, 1); }
           }
           if (h.f === 'b' && !q.shield) { q.burn = Math.max(q.burnT > 0 ? q.burn : 0, d * 0.35); q.burnT = 2; }
@@ -606,12 +717,14 @@ const Core = (() => {
         continue;
       }
       if (e.k === 'sprout' && b.t - e.hitAt > 0.9) e.hp = Math.min(e.max, e.hp + e.max * 0.12 * dt);
-      if (e.stop <= 0 && !(e.k === 'siege' && e.p >= 0.45)) e.p += e.spd * dt * (e.slowT > 0 ? 1 - e.slow : 1) * (e.boss === 'furnace' ? 1 + 1.2 * (1 - e.hp / e.max) : 1);
+      if (e.stop <= 0 && !(e.k === 'siege' && e.p >= 0.45) && !(e.boss === 'siegebreaker' && e.p >= 0.5) && !(b.perks.has('stall') && b.t < 3))
+        e.p += e.spd * dt * (e.slowT > 0 ? 1 - e.slow : 1) * (e.boss === 'furnace' ? 1 + 1.2 * (1 - e.hp / e.max) : 1) * (b.perks.has('tar') && e.p > 0.67 ? 0.7 : 1);
       if (e.p > 0.06 && (e.act -= dt) <= 0) act(s, b, e);
-      if (e.k === 'boss' && (e.hop -= dt) <= 0) { e.hop = 3.5; e.col = e.col === 0 ? 1 : e.col === COLS - 1 ? COLS - 2 : e.col + (b.rand() < 0.5 ? -1 : 1); }
+      if (e.k === 'boss' && (e.hop -= dt) <= 0) { e.hop = 3.5; e.col = e.col === 0 ? 1 : e.col === COLS - 1 ? COLS - 2 : e.col + (b.rand() < 0.5 ? -1 : 1); if (e.boss === 'juggernaut') e.spd *= 1.05; }
       e.x += (e.col - e.x) * Math.min(1, dt * 5);
       if (e.p >= 1 && has(s, 'ward') && !b.warded) { b.warded = true; e.p = 0.4; b.ev.push({ k: 'ward', e }); }
-      if (e.p >= 1) { e.dead = true; b.leaked = true; s.hp -= e.leak; b.ev.push({ k: 'leak', e });
+      if (e.p >= 1) { e.dead = true; b.leaked = true; s.hp -= e.k === 'boss' ? e.leak : Math.max(1, e.leak - (b.perks.has('thorns') ? 1 : 0)); b.ev.push({ k: 'leak', e });
+        if (b.perks.has('shock')) { const who = b.en.filter(q => !q.dead && q !== e && !q.shield && q.k !== 'gold'); for (const q of who) { q.slow = Math.max(q.slowT > 0 ? q.slow : 0, 0.5); q.slowT = 2; } b.ev.push({ k: 'zero', who }); }
         if (has(s, 'spikes')) { b.ev.push({ k: 'spike', col: e.col }); for (const q of b.en.slice()) if (!q.dead && q.col === e.col) hurt(s, b, q, b.base * 3, true); } }
     }
     for (const q of b.mines) {
@@ -627,6 +740,7 @@ const Core = (() => {
       if (q.m.cluster) { const rest = b.en.filter(e => !e.dead && e !== step && e.p > 0.02 && e.col >= 0), who = []; while (who.length < 2 && rest.length) who.push(rest.splice(Math.floor(b.rand() * rest.length), 1)[0]); if (who.length) b.ev.push({ k: 'cluster', from: { x: q.col, p: q.p }, who }); for (const e of who) hurt(s, b, e, q.d * q.m.cluster, true, q.o); }
     }
     b.mines = b.mines.filter(q => !q.gone);
+    if (b.perks.has('regen') && (b.mend += dt) >= 8) { b.mend -= 8; if (s.hp > 0 && s.hp < maxHp(s)) { s.hp++; b.ev.push({ k: 'patch' }); } }
     b.en = b.en.filter(e => !e.dead);
     if (s.hp <= 0) finish(s, b, false);
     else if (b.next >= b.spawn.length && !b.en.length) finish(s, b, true);
@@ -644,11 +758,12 @@ const Core = (() => {
     b.over = { win, shards: 0, earned: b.earned, unlock: null, boss: s.w % WAVES === WAVES - 1, from: s.w };
     if (win) {
       const on = s.board.filter(Boolean);
+      if (has(s, 'interest')) { const add = Math.min(b.total, s.energy * 0.05); s.energy += add; b.over.earned += add; b.over.interest = add; }
       if (!b.leaked) s.stats.clean++;
       if (new Set(on.filter(p => TYPES[p.t].dmg).map(p => p.t)).size === 1) s.stats.pure++;
       if (s.w >= WAVES && on.length <= 5) s.stats.few++;
       if (s.w >= s.top) {
-        b.over.shards = b.over.boss ? 5 + was + on.reduce((a, p) => a + mods(p).dividend, 0) : 1;
+        b.over.shards = b.over.boss ? 5 + was + on.reduce((a, p) => a + mods(p).dividend, 0) + (has(s, 'loot') ? 3 : 0) : 1;
         s.shards += b.over.shards;
         s.top = s.w + 1;
         if (sectorOf(s.top) > was) b.over.unlock = Object.keys(TYPES).find(t => TYPES[t].sector === was + 1) || null;
@@ -706,7 +821,7 @@ const Core = (() => {
     const rand = mulberry(day * 7919 + 13), pick = a => a[Math.floor(rand() * a.length)], s = newGame();
     const w = 8 * (1 + Math.floor(rand() * 7)) + Math.floor(rand() * 7); // sectors 2 to 8, never a boss wave first
     s.w = s.top = w; Object.assign(s.up, { power: Math.floor(w / 6), crit: Math.min(UPGRADES.crit.max, Math.floor(w / 16)), core: Math.min(UPGRADES.core.max, Math.floor(w / 12)), rows: 1 });
-    for (let i = Math.min(4, Math.floor(w / 8)); i > 0; i--) { const q = perkPool(s); if (q.length) s.perks.push(pick(q)); }
+    for (let i = Math.min(4, Math.floor(w / 8)); i > 0; i--) { const q = DAILY_PERKS.filter(k => !has(s, k) && (PERKS[k].sector || 1) <= sectorOf(s.top)); if (q.length) s.perks.push(pick(q)); }
     const kinds = unlocked(s), fighters = kinds.filter(k => TYPES[k].dmg), top = Math.round(0.47 * w) + 1 + DAILY_LV, cells = [...Array(rowsOf(s) * COLS).keys()];
     for (let i = cells.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [cells[i], cells[j]] = [cells[j], cells[i]]; }
     const n = 7 + Math.floor(rand() * 4);
@@ -737,7 +852,7 @@ const Core = (() => {
     return { energy, min: Math.floor(min) };
   }
 
-  return { VERSION, dayNumber, dailyOf, recordDaily, dailyDone, MODES, modeOf, MEDALS, medal, readyMedals, claimMedal, EVOLVE, STAGES, FORMS, form, stage, stagesAt, powersOf, mods, upgradeSave, canEvolve, evolve, FUSE, fused, fusionOf, fuse, growth, supports, score, packChallenge, readChallenge, COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, BOSSES, SHIELD, bossOf, introduces, UPGRADES, PERKS, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
+  return { VERSION, dayNumber, dailyOf, recordDaily, dailyDone, MODES, modeOf, MEDALS, medal, readyMedals, claimMedal, EVOLVE, STAGES, FORMS, form, stage, stagesAt, powersOf, mods, upgradeSave, canEvolve, evolve, FUSE, fused, fusionOf, fuse, growth, supports, score, packChallenge, readChallenge, COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, BOSSES, SHIELD, bossOf, introduces, UPGRADES, PERKS, LANES, ROAD_LEN, roadChoices, priceOf, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
     fillOffers, reroll, same, drop, sell, sellValue, neighbours, boost, damage, earnMult, buyUpgrade, wave, startBattle, step, collectAway, awayHours };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.4'; // set by tools/release.js, together with version.json
+const VERSION = '3.5'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -256,14 +256,32 @@ function enemy(c, k, x, y, r, flash) {
   else if (k === 'sprout') { c.beginPath(); c.arc(x, y + r * 0.22, r * 0.68, 0, TAU); draw(); for (const q of [-1, 1]) { c.beginPath(); c.ellipse(x + q * r * 0.42, y - r * 0.72, r * 0.46, r * 0.24, q * -0.6, 0, TAU); draw(); } }
   else if (k === 'jammer') { poly(c, x, y, r * 0.95, 5, -Math.PI / 2); draw(); c.fillStyle = ON; c.fillRect(x - r * 0.55, y - r * 0.14, r * 1.1, r * 0.34); }
   else {
-    // bosses share a body; the red mark shows which one it is
-    poly(c, x, y, r * 1.5, 8, Math.PI / 8); draw(); c.fillStyle = MARK;
+    // bosses share a body; the red mark shows which one it is. Giants are bigger and wear a ring of spikes.
+    const giant = Core.BOSSES[k] && Core.BOSSES[k].giant;
+    if (giant) {
+      r *= 1.18; c.beginPath();
+      for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8, q = i % 2 ? r * 1.5 : r * 1.86; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); }
+      c.closePath(); draw();
+      c.fillStyle = MARK; c.beginPath(); c.arc(x, y, r * 1.36, 0, TAU); c.fill(); c.fillStyle = FOE;
+    }
+    poly(c, x, y, r * (giant ? 1.25 : 1.5), 8, Math.PI / 8); draw(); c.fillStyle = MARK;
+    if (giant) r *= 0.86;
     if (k === 'cleave') { for (const q of [-1, 1]) { c.beginPath(); c.arc(x + q * r * 0.16, y, r * 0.72, q < 0 ? Math.PI / 2 : -Math.PI / 2, q < 0 ? Math.PI * 1.5 : Math.PI / 2); c.fill(); } }
     else if (k === 'bulwark') { poly(c, x, y, r * 0.78, 6, 0); c.fill(); c.fillStyle = FOE; poly(c, x, y, r * 0.4, 6, 0); c.fill(); }
     else if (k === 'brood') { for (let i = 0; i < 3; i++) { const a = Math.PI / 2 + i * TAU / 3; poly(c, x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.5, r * 0.4, 3, Math.PI / 2); c.fill(); } }
     else if (k === 'furnace') { for (const q of [0.45, -0.05, -0.55]) { poly(c, x, y + r * q, r * 0.5, 3, Math.PI / 2); c.fill(); } }
     else if (k === 'mirror') { for (const q of [-1, 1]) { poly(c, x + q * r * 0.45, y, r * 0.52, 3, q > 0 ? 0 : Math.PI); c.fill(); } }
     else if (k === 'hush') { c.fillRect(x - r * 0.8, y - r * 0.22, r * 1.6, r * 0.44); }
+    else if (k === 'colossus') { for (const [u, v] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) c.fillRect(x + u * r * 0.42 - r * 0.32, y + v * r * 0.42 - r * 0.32, r * 0.64, r * 0.64); }
+    else if (k === 'hydra') { for (let i = 0; i < 3; i++) { const a = -Math.PI / 2 + i * TAU / 3; c.beginPath(); c.arc(x + Math.cos(a) * r * 0.5, y + Math.sin(a) * r * 0.5, r * 0.3, 0, TAU); c.fill(); } }
+    else if (k === 'tide') { c.strokeStyle = MARK; c.lineWidth = r * 0.2; c.lineCap = 'round'; for (const v of [-0.4, 0, 0.4]) { c.beginPath(); c.moveTo(x - r * 0.7, y + v * r); c.quadraticCurveTo(x - r * 0.35, y + (v - 0.25) * r, x, y + v * r); c.quadraticCurveTo(x + r * 0.35, y + (v + 0.25) * r, x + r * 0.7, y + v * r); c.stroke(); } c.lineCap = 'butt'; }
+    else if (k === 'eclipse') { c.beginPath(); c.arc(x, y, r * 0.78, 0, TAU); c.fill(); c.fillStyle = FOE; c.beginPath(); c.arc(x + r * 0.34, y - r * 0.12, r * 0.64, 0, TAU); c.fill(); }
+    else if (k === 'wraith') { for (const u of [-1, 1]) { c.beginPath(); c.ellipse(x + u * r * 0.34, y - r * 0.05, r * 0.2, r * 0.36, 0, 0, TAU); c.fill(); } }
+    else if (k === 'juggernaut') { c.strokeStyle = MARK; c.lineWidth = r * 0.24; c.lineJoin = 'round'; for (const v of [-0.38, 0.18]) { c.beginPath(); c.moveTo(x - r * 0.6, y + v * r); c.lineTo(x, y + (v + 0.4) * r); c.lineTo(x + r * 0.6, y + v * r); c.stroke(); } }
+    else if (k === 'legion') { for (const u of [-1, 0, 1]) c.fillRect(x + u * r * 0.46 - r * 0.15, y - r * 0.62, r * 0.3, r * 1.24); }
+    else if (k === 'shifter') { c.beginPath(); c.arc(x, y, r * 0.75, Math.PI / 2, Math.PI * 1.5); c.arc(x, y - r * 0.375, r * 0.375, Math.PI * 1.5, Math.PI / 2); c.arc(x, y + r * 0.375, r * 0.375, Math.PI * 1.5, Math.PI / 2, true); c.fill(); }
+    else if (k === 'aegis') { c.beginPath(); c.moveTo(x, y - r * 0.75); c.lineTo(x + r * 0.65, y - r * 0.45); c.lineTo(x + r * 0.55, y + r * 0.3); c.lineTo(x, y + r * 0.8); c.lineTo(x - r * 0.55, y + r * 0.3); c.lineTo(x - r * 0.65, y - r * 0.45); c.closePath(); c.fill(); }
+    else if (k === 'siegebreaker') { c.strokeStyle = MARK; c.lineWidth = r * 0.18; c.beginPath(); c.arc(x, y, r * 0.55, 0, TAU); c.moveTo(x - r * 0.85, y); c.lineTo(x + r * 0.85, y); c.moveTo(x, y - r * 0.85); c.lineTo(x, y + r * 0.85); c.stroke(); }
     else { c.beginPath(); c.arc(x, y, r * 0.5, 0, TAU); c.fill(); }
   }
 }
@@ -472,7 +490,7 @@ function drawBattle() {
   cx.globalAlpha = 1;
   for (const e of battle.en) {
     if (e.p <= 0) continue;
-    const boss = e.k === 'boss', x = foeX(e), y = foeY(e.p), r = boss ? (e.half ? 13 : 17) : 12, h = e.sq || 0;
+    const boss = e.k === 'boss', x = foeX(e), y = foeY(e.p), r = boss ? (e.half ? 13 : Core.BOSSES[e.boss].giant ? 18 : 17) : 12, h = e.sq || 0;
     const born = calm ? 1 : Math.max(0.05, outBack((e.age || 0) * 4)), walk = calm ? 0 : Math.sin(real * (boss ? 5 : 9) * e.spd * 9 + e.col) * 0.05;
     if (e.burnT > 0) { for (let q = 0; q < 3; q++) { const a = real * 9 + q * 2.1 + e.col; cx.fillStyle = q % 2 ? FILL.tri : FILL.circ; cx.beginPath(); cx.arc(x + Math.sin(a) * r * 0.9, y - r * 0.9 - (a % 1) * 9, 4.5 - (a % 1) * 3, 0, TAU); cx.fill(); } }
     if (e.stop > 0) { cx.fillStyle = 'rgba(150,195,255,.75)'; cx.beginPath(); cx.roundRect(x - r * 1.35, y - r * 1.35, r * 2.7, r * 2.7, 7); cx.fill(); }
@@ -528,7 +546,7 @@ function shop(held) {
     let c = cards[i];
     if (!c || c.o !== o) c = cards[i] = { o, at: real + (cards.fresh ? i * 0.07 : 0.05), up: 0 };
     const q = calm ? 1 : (real - c.at) * 3.4, k = outBack(q); if (q <= 0) return;
-    const can = s.energy >= Core.cost(o.l), sel = picked && picked.offer === i, gone = held && held.src.offer === i;
+    const can = s.energy >= Core.priceOf(s, o.l), sel = picked && picked.offer === i, gone = held && held.src.offer === i;
     c.up += ((sel ? 1 : 0) - c.up) * 0.25;
     const x = cardX(i) + w / 2, y = cardY(i) + (1 - k) * 70 + shopOut * (L.shopH + 40 + i * 14) - c.up * 8;
     cx.save(); cx.globalAlpha = clamp(q * 2, 0, 1) * (1 - Math.max(shopOut, sellT) ); cx.translate(x, y); cx.rotate((1 - k) * 0.12 * (i % 2 ? 1 : -1)); cx.scale(0.9 + k * 0.1, 0.9 + k * 0.1);
@@ -536,14 +554,14 @@ function shop(held) {
     if (sel) { cx.lineWidth = 3; cx.strokeStyle = INK; cx.beginPath(); cx.roundRect(-w / 2 + 1.5, -L.shopH / 2 + 1.5, w - 3, L.shopH - 3, 15); cx.stroke(); }
     const base = cx.globalAlpha;
     if (!gone) { cx.globalAlpha = base * (can ? 1 : 0.35); pose(o, -w * (w < 100 ? 0.27 : 0.2), 0, w < 100 ? 13 : 14, { sx: 1 + c.up * 0.12, rot: calm ? 0 : Math.sin(real * 8) * 0.06 * c.up }); }
-    cx.globalAlpha = base; words(fmt(Core.cost(o.l)), w * 0.19, 1, w < 100 ? 13.5 : 17, can ? INK : SOFT);
+    cx.globalAlpha = base; words(fmt(Core.priceOf(s, o.l)), w * 0.19, 1, w < 100 ? 13.5 : 17, can ? INK : SOFT);
     cx.restore();
   });
   cards.length = s.offers.length; cards.fresh = false;
   if (sellT > 0.01) {
     const over = sell && sellOver(held), g = over ? 4 : 0, sx = L.wide ? W + 12 : 12, sw = L.wide ? L.panel - 24 : W - 24;
     cx.globalAlpha = sellT; box(sx - g, L.shopY - g, sw + g * 2, L.stackH + g * 2, 16, over ? INK : MUTE);
-    if (sell) words(L.wide ? `Sell for ${fmt(Core.sellValue(held.piece))}` : `Drop here to sell for ${fmt(Core.sellValue(held.piece))}`, L.sc, mid, 17, over ? ON : INK);
+    if (sell) words(L.wide ? `Sell for ${fmt(Core.sellValue(held.piece, s))}` : `Drop here to sell for ${fmt(Core.sellValue(held.piece, s))}`, L.sc, mid, 17, over ? ON : INK);
     cx.globalAlpha = 1;
   }
 }
@@ -595,6 +613,8 @@ function events() {
     else if (v.k === 'unshield') { shards(x, y, 26, 1.3, [SOFT, INK]); rings.push({ x, y, r: 70, t: 1, c: SOFT, w: 8 }); labels.push({ x: clamp(x, 80, W - 80), y: y < L.top + 80 ? y + 56 : y - 44, s: 'Shield broken', t: 1.2, c: INK, z: 19 }); tone(900, 0.3, 'triangle', 0.12, 200); buzz(25); }
     else if (v.k === 'shield') { v.e.guard = 1; rings.push({ x, y, r: 60, t: 1, c: SOFT, w: 8 }); labels.push({ x: clamp(x, 70, W - 70), y: y < L.top + 80 ? y + 56 : y - 44, s: 'Shield up', t: 1.2, c: INK, z: 19 }); tone(300, 0.3, 'triangle', 0.1, 700); }
     else if (v.k === 'cleave') { shake = 8; shards(x, y, 26, 1.4, [INK, FILL.tri]); beams.push({ x, y: y + 40, top: y - 40, t: 1, c: FILL.tri }); labels.push({ x: clamp(x, 60, W - 60), y: y < L.top + 80 ? y + 56 : y - 44, s: 'Split!', t: 1.2, c: INK, z: 22 }); tone(500, 0.25, 'sawtooth', 0.08, 120); buzz(30); }
+    else if (v.k === 'surge') { shake = Math.max(shake, 6); for (let c = 0; c < COLS; c++) spawnFx('bolt', 0.3, { pts: crooked(laneX(c), L.top, laneX(c), L.wall - 30, 12), c: SOFT, w: 2.5 }); labels.push({ x: clamp(x, 80, W - 80), y: y < L.top + 80 ? y + 60 : y - 48, s: 'Surge!', t: 1.2, c: INK, z: 22 }); tone(110, 0.5, 'sawtooth', 0.1, 260); }
+    else if (v.k === 'shift') { rings.push({ x, y, r: 70, t: 1, c: FILL[v.t], w: 9 }); labels.push({ x: clamp(x, 90, W - 90), y: y < L.top + 80 ? y + 60 : y - 48, s: `Resists ${Core.TYPES[v.t].name.toLowerCase()}s`, t: 1.6, c: INK, z: 19 }); tone(700, 0.25, 'triangle', 0.08, 350); }
     else if (v.k === 'call') { v.e.sq = 1; rings.push({ x, y, r: L.pw * 1.3, t: 1, c: INK, w: 7 }); tone(200, 0.25, 'triangle', 0.1, 420); }
     else if (v.k === 'freeze') { rings.push({ x, y, r: 26, t: 1, c: FILL.dia, w: 6 }); burst(x, y, '#BFD8FF', 5); }
     else if (v.k === 'heal') { rings.push({ x, y, r: 46, t: 1, c: FILL.sq, w: 6 }); for (const q of v.who) labels.push({ x: foeX(q) + 14, y: foeY(q.p) - 12, s: '+', t: 0.9, c: FILL.sq, z: 24 }); tone(620, 0.12, 'sine', 0.04, 830); }
@@ -613,7 +633,7 @@ function events() {
     else if (v.k === 'fade') { if (v.e.faded) rings.push({ x, y, r: 26, t: 0.8, c: SOFT, w: 4 }); }
     else if (v.k === 'bless') { rings.push({ x, y, r: L.pw * 1.1, t: 1, c: SOFT, w: 6 }); for (const q of v.who) q.guard = 1; tone(560, 0.14, 'sine', 0.04, 760); }
     else if (v.k === 'pop') { v.e.guard = 1; shards(x, y, 5, 0.7, [SOFT, INK]); tone(980, 0.07, 'triangle', 0.04, 500); }
-    else if (v.k === 'shell') { v.e.sq = 1; wall.hit = 1; shake = Math.max(shake, 5); spawnFx('bomb', 0.24, { x, y: y + 12, u: x, v: L.wall, c: FILL.tri }); labels.push({ x, y: L.wall - 18, s: `-${v.e.leak}`, t: 1, c: '#E0482F', z: 20 }); tone(150, 0.2, 'square', 0.06, 70); }
+    else if (v.k === 'shell') { v.e.sq = 1; wall.hit = 1; shake = Math.max(shake, 5); spawnFx('bomb', 0.24, { x, y: y + 12, u: x, v: L.wall, c: FILL.tri }); labels.push({ x, y: L.wall - 18, s: `-${v.n || v.e.leak}`, t: 1, c: '#E0482F', z: 20 }); tone(150, 0.2, 'square', 0.06, 70); }
     else if (v.k === 'lay') { vis[v.i].vy += 70; kicked(v.i, 3); }
     else if (v.k === 'boom') {
       const u = laneX(v.col), w = foeY(v.p), big = v.f === 'a';
@@ -809,7 +829,7 @@ function nextStep() {
   const on = s.board.map((p, i) => p && i).filter(i => i !== null && i !== false && s.board[i]), load = Array(COLS).fill(0);
   for (const e of Core.wave(s.w)) load[e.col]++;
   const free = () => load.map((n, c) => [n, c]).filter(([n, c]) => n && !on.some(i => i % COLS === c)).sort((a, b) => b[0] - a[0]).map(q => q[1])[0];
-  const buy = f => s.offers.findIndex(o => o && s.energy >= Core.cost(o.l) && f(o));
+  const buy = f => s.offers.findIndex(o => o && s.energy >= Core.priceOf(s, o.l) && f(o));
   if (!on.length) { const i = buy(o => o.t === 'tri'); if (i >= 0) return { from: i, to: free(), say: 'Drag a shape onto the board.' }; }
   if (on.length && !s.merges) for (const cell of on) { const i = buy(o => Core.same(o, s.board[cell])); if (i >= 0) return { from: i, to: cell, say: 'Now drop its twin on top to make it stronger.' }; }
   if (on.length === 1 && free() !== undefined) { const i = buy(() => true); if (i >= 0) return { from: i, to: free(), say: 'Enemies come down these columns. Guard another one.' }; }
@@ -1011,31 +1031,50 @@ const GLYPH = {
 const glyph = k => `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><path d="${GLYPH[k]}"/></svg>`;
 // The same header for every sheet: title, a short line, an optional extra, and a close button.
 const bar = (title, line, extra = '') => `<div class="bar"><div><h2>${title}</h2>${line ? `<p>${line}</p>` : ''}</div>${extra || '<i></i>'}<button class="x" data-do="close" aria-label="Close">${glyph('close')}</button></div>`;
-function choosePerk() {
-  const owed = Core.perksOwed(s);
-  if (!owed) return close();
-  show(`${bar('Choose a perk', owed > 1 ? `${owed} to choose. Each one is permanent.` : "Pick what suits your board. It's permanent.")}
-    <div class="ups">${Core.perkChoices(s).map((k, i) => `<button class="perk" data-perk="${k}" style="animation-delay:${0.1 + i * 0.07}s">${glyph(k)}<span><b>${Core.PERKS[k].name}</b>${Core.PERKS[k].text}</span></button>`).join('')}</div>`, 'sheet');
+/* ---------- the perk road ---------- */
+// Three lanes, one stop per boss. Stops in reach glow; tap any stop to read it, and take one that glows.
+const perkIcon = k => glyph(Core.PERKS[k].icon || k);
+let roadSel = null;
+function road() {
+  const N = Core.ROAD_LEN, owed = Core.perksOwed(s), at = s.road || { row: 0, lane: 1, lap: 0 }, open = owed ? Core.roadChoices(s) : [];
+  const isOpen = k => open.some(q => q.k === k), back = { row: (at.row + N - 1) % N, lane: at.lane }, last = Core.has(s, Core.LANES[back.lane].perks[back.row]) ? back : null; // saves from before the road may not own the stop behind them
+  if (!roadSel || !Core.PERKS[roadSel]) roadSel = open.length ? open[0].k : Core.LANES[at.lane].perks[at.row];
+  const X = l => 50 + l * 100, Y = r => r * 104 + 34;
+  let lines = '';
+  for (let r = 0; r < N - 1; r++) for (let l = 0; l < 3; l++) for (const m of [l - 1, l, l + 1]) if (m >= 0 && m < 3) lines += `<line x1="${X(l)}" y1="${Y(r)}" x2="${X(m)}" y2="${Y(r + 1)}"/>`;
+  if (owed && last) for (const q of open) if (q.row === at.row) lines += `<line class="go" x1="${X(last.lane)}" y1="${Y(last.row)}" x2="${X(q.lane)}" y2="${Y(q.row)}"/>`;
+  let nodes = '';
+  for (let r = 0; r < N; r++) for (let l = 0; l < 3; l++) {
+    const k = Core.LANES[l].perks[r], cls = [Core.has(s, k) ? 'own' : '', isOpen(k) ? 'open' : '', last && last.row === r && last.lane === l ? 'here' : '', k === roadSel ? 'sel' : ''].filter(Boolean).join(' ');
+    nodes += `<button class="node ${cls}" data-node="${k}" style="grid-row:${r + 1};grid-column:${l + 1}" aria-label="${Core.PERKS[k].name}${Core.has(s, k) ? ', yours' : isOpen(k) ? ', you can take this' : ''}"><i>${perkIcon(k)}</i><span>${Core.PERKS[k].name}</span></button>`;
+  }
+  show(`${bar('Perk road', `${s.perks.length} of ${Object.keys(Core.PERKS).length} perks${at.lap ? ` · Lap ${at.lap + 1}` : ''}`)}
+    <div class="lanes">${Core.LANES.map(L => `<b>${L.name}</b>`).join('')}</div>
+    <div class="road" style="grid-template-rows:repeat(${N},104px)"><svg viewBox="0 0 300 ${N * 104}" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>${nodes}</div>
+    <div class="roadinfo" id="roadInfo"></div>`, 'sheet');
+  roadInfo();
+  const go = $('card').querySelector('.node.open') || $('card').querySelector('.node.here');
+  if (go) $('card').scrollTop = Math.max(0, go.offsetTop - 140);
 }
-function takePerk(btn) {
-  const k = btn.dataset.perk;
+function roadInfo() {
+  const k = roadSel, P = Core.PERKS[k], owed = Core.perksOwed(s), open = owed && Core.roadChoices(s).some(q => q.k === k);
+  const lane = Core.LANES.find(L => L.perks.includes(k));
+  const note = Core.has(s, k) ? 'You have this perk.' : open ? 'In reach. Taking it moves you to this stop.' : owed ? 'Out of reach from where you stand. Stops in reach glow.' : `Beat the next new boss to move along the road.`;
+  $('roadInfo').innerHTML = `<div class="pick">${perkIcon(k)}<div><b>${P.name}</b><small>${lane.name} lane · stop ${lane.perks.indexOf(k) + 1}</small></div></div><p>${P.text}</p><p class="hint">${note}</p>
+    ${open ? `<button class="primary" data-take="${k}">Take ${P.name}</button>` : owed ? '' : '<button data-do="close">Back to the game</button>'}`;
+  for (const n of $('card').querySelectorAll('.node')) n.classList.toggle('sel', n.dataset.node === k);
+}
+const choosePerk = () => { roadSel = null; road(); };
+const perkList = choosePerk;
+function takeRoad(k) {
   if (!Core.takePerk(s, k)) return;
-  store(); refresh();
-  for (const b of $('card').querySelectorAll('.perk')) { b.disabled = true; b.classList.add(b === btn ? 'chosen' : 'passed'); }
+  store(); refresh(); roadSel = null;
   [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.26, 'triangle', 0.12, f, i * 0.07)); buzz([15, 30, 25]);
-  later(calm ? 0.3 : 0.75, () => {
-    if ($('modal').hidden || !btn.isConnected) return;
-    if (Core.perksOwed(s)) return choosePerk();
-    close();
-    say(Core.PERKS[k].name, 'Perk active', FILL.hex, 1.5);
-    for (let i = 0; i < 3; i++) later(i * 0.12, () => shards(90 + i * 110, L.top + L.fh * 0.4, 18, 1.3, KINDS.map(k => FILL[k])));
-    if (!calm) for (let i = 0; i < Core.rowsOf(s) * COLS; i++) if (s.board[i]) later((i % COLS) * 0.05, () => { vis[i].vy -= 260; vis[i].f = 0.6; });
-  });
-}
-function perkList() {
-  const all = Object.keys(Core.PERKS).length, n = s.perks.length;
-  show(`${bar('Your perks', `${n} of ${all}`)}<div class="ups">${s.perks.map(k => `<div class="perk">${glyph(k)}<span><b>${Core.PERKS[k].name}</b>${Core.PERKS[k].text}</span></div>`).join('')}</div>
-    ${n < all ? `<p class="hint">${n ? 'Beat the next new boss to choose another.' : 'Beat your first boss to choose a perk.'}</p>` : ''}`, 'sheet');
+  if (Core.perksOwed(s)) return road();
+  close();
+  say(Core.PERKS[k].name, 'Perk active', FILL.hex, 1.5);
+  for (let i = 0; i < 3; i++) later(i * 0.12, () => shards(90 + i * 110, L.top + L.fh * 0.4, 18, 1.3, KINDS.map(k => FILL[k])));
+  if (!calm) for (let i = 0; i < Core.rowsOf(s) * COLS; i++) if (s.board[i]) later((i % COLS) * 0.05, () => { vis[i].vy -= 260; vis[i].f = 0.6; });
 }
 
 /* ---------- achievements ---------- */
@@ -1323,7 +1362,7 @@ function show(html, kind = '') {
   const y = $('modal').hidden ? 0 : $('card').scrollTop;
   $('card').innerHTML = html; $('modal').hidden = false; $('card').scrollTop = y;
   for (const c of $('card').querySelectorAll('canvas[data-shape]')) { c.width = c.height = 144; piece(c.getContext('2d'), { t: c.dataset.shape, l: 1 }, 72, 72, 46, false); }
-  for (const c of $('card').querySelectorAll('canvas[data-foe]')) { c.width = c.height = 144; enemy(c.getContext('2d'), c.dataset.foe, 72, 72, c.dataset.foe in Core.BOSSES ? 42 : 38); }
+  for (const c of $('card').querySelectorAll('canvas[data-foe]')) { const B = Core.BOSSES[c.dataset.foe]; c.width = c.height = 144; enemy(c.getContext('2d'), c.dataset.foe, 72, 72, B ? (B.giant ? 33 : 42) : 38); }
   for (const c of $('card').querySelectorAll('canvas[data-look]')) drawLook(c, THEMES[c.dataset.look]);
   for (const c of $('card').querySelectorAll('canvas[data-piece]')) { const [t, l, f] = c.dataset.piece.split(','); c.width = c.height = 200; piece(c.getContext('2d'), { t, l: +l, ...(f ? { f } : {}) }, 98, 104, c.className ? 66 : 58); }
   for (const c of $('card').querySelectorAll('canvas[data-evo]')) { c.width = c.height = 200; piece(c.getContext('2d'), { t: c.dataset.evo.slice(0, -1), f: c.dataset.evo.slice(-1), l: Core.EVOLVE }, 92, 112, 58); }
@@ -1356,7 +1395,7 @@ function menu() {
   if (s.ch) return show(`${bar('Challenge', `You: ${tally(s.ch.waves * 100)}${s.ch.target ? `. Friend: ${tally(s.ch.target)}` : ''}`)}
     <div class="ups">${row('update', 'Start again', `data-duel="${duel.code}"`)}${sound}${row('home', 'Back to my game', 'data-do="leaveDuel"')}</div>`, 'sheet');
   show(`${bar('Facet', `Furthest: ${place(s.top)}`)}<div class="ups">
-    ${s.top < 3 ? '' : row('tactics', 'Tactics', 'data-do="tactics"', 'Shapes on a chessboard')}${s.top < 8 ? '' : row('daily', 'Daily puzzle', 'data-do="dailyIntro"', dailyOpen() ? '<mark>New</mark>' : s.daily && s.daily.day >= today() - 1 && s.daily.streak > 1 ? `${s.daily.streak}-day streak` : 'Done today')}${s.top < 8 || Portal.cg ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Your perks', 'data-do="perkList"', `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${row('help', 'How to play', 'data-do="howTo"')}${sound}
+    ${s.top < 3 ? '' : row('tactics', 'Tactics', 'data-do="tactics"', 'Shapes on a chessboard')}${s.top < 8 ? '' : row('daily', 'Daily puzzle', 'data-do="dailyIntro"', dailyOpen() ? '<mark>New</mark>' : s.daily && s.daily.day >= today() - 1 && s.daily.streak > 1 ? `${s.daily.streak}-day streak` : 'Done today')}${s.top < 8 || Portal.cg ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Perk road', 'data-do="perkList"', Core.perksOwed(s) ? '<mark>Choose</mark>' : `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${row('help', 'How to play', 'data-do="howTo"')}${sound}
     ${canInstall() ? row('install', 'Install app', 'data-do="install"') : ''}${!Portal.cg && newer ? row('update', 'Update now', 'data-do="update"', 'New version') : ''}</div>
     <p class="hint">${Portal.cg ? "Saved after every wave." : "Saved on this device after every wave."}</p>`, 'sheet');
 }
@@ -1393,7 +1432,7 @@ function guide() {
   show(`${bar('Shapes and enemies', `Shapes evolve every ${Core.EVOLVE} levels`)}<div class="ups">${Object.entries(Core.TYPES).filter(([, T]) => !T.from).map(([k, T]) => `<div class="perk"><canvas data-shape="${k}"></canvas><span><b>${T.name}</b>${open.includes(k) ? T.text : `Unlocks in sector ${T.sector}.`}</span></div>`).join('')}</div>
     <h3>Fusions</h3><p class="hint">Two different shapes can fuse once both have finished evolving: level 40, all four choices made, and the same level. Drop one on the other.</p><div class="ups">${Object.entries(Core.TYPES).filter(([, T]) => T.from).map(([k, T]) => `<div class="perk"><canvas data-shape="${k}"></canvas><span><b>${T.name}</b>${T.from.map(q => Core.TYPES[q].name).join(' + ')}. ${T.text}</span></div>`).join('')}</div>
     <h3>Enemies</h3><div class="ups">${Object.entries(Core.ENEMIES).filter(([k]) => k !== 'boss').map(entry).join('')}</div>
-    <h3>Bosses</h3><p class="hint">One ends each sector. They switch columns, and one breach ends the wave.</p><div class="ups">${Object.entries(Core.BOSSES).map(entry).join('')}</div>`, 'sheet');
+    <h3>Bosses</h3><p class="hint">One ends each sector. They switch columns, and one breach ends the wave. Giants take over from sector 7.</p><div class="ups">${Object.entries(Core.BOSSES).map(entry).join('')}</div>`, 'sheet');
 }
 const DO = {
   close, legal, dailyIntro, shareDaily, upgrades: () => upgrades(), achievements: () => achievements(), themes, statsPage, difficulty, fuseYes, fuseSwap: () => { const q = fusing; close(); tryDrop({ cell: q.from }, q.to, null, true); }, relax: () => pickMode('relaxed'), guide, choosePerk, perkList, update, challengeIntro, leaveDuel, sendDuel, duelBack: () => duelOver(),
@@ -1410,7 +1449,8 @@ $('modal').addEventListener('click', e => {
   if (e.target === $('modal')) return s.ch && !battle && s.hp <= 0 ? undefined : close(); // a finished challenge needs a choice
   const b = e.target.closest('button'); if (!b) return;
   wake();
-  if (b.dataset.perk) takePerk(b);
+  if (b.dataset.node) { roadSel = b.dataset.node; roadInfo(); }
+  else if (b.dataset.take) takeRoad(b.dataset.take);
   else if (b.dataset.form) takeForm(b);
   else if (b.dataset.medal) claim(b.dataset.medal);
   else if (b.dataset.theme) pickTheme(b.dataset.theme);
