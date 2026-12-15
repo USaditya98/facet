@@ -1,8 +1,8 @@
 'use strict';
 /* Game rules only: no drawing, no DOM. Shared by the app and tools/simulate.js. */
 const Core = (() => {
-  const VERSION = '2.5'; // set by tools/release.js; must match ui.js
-  const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 40, EVOLVE = 10, STAGES = 4;
+  const VERSION = '2.6'; // set by tools/release.js; must match ui.js
+  const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 50, EVOLVE = 10, STAGES = 4;
 
   const TYPES = {
     tri: { name: 'Triangle', sector: 1, dmg: 10, rate: 1.6, text: 'Fast shots at the nearest enemy in its column.' },
@@ -11,7 +11,7 @@ const Core = (() => {
     dia: { name: 'Diamond', sector: 3, dmg: 6, rate: 1, text: 'A beam that hits and slows everything in its column.' },
     hex: { name: 'Hexagon', sector: 4, text: 'Does not fight. Strengthens the shapes directly beside it.' },
     pent: { name: 'Pentagon', sector: 5, dmg: 40, rate: 0.5, text: 'Lays mines near the wall in its column. They go off when an enemy steps on them.' },
-    // Fusions are never for sale. Each is made from two different shapes, both at level 10, 20 or 30.
+    // Fusions are never for sale. Each is made from two different shapes that have both finished evolving (level 40 or more).
     rocket: { name: 'Rocket', from: ['tri', 'circ'], sector: 1e9, dmg: 30, rate: 1.3, text: 'Fast rockets that explode, hitting everything near the target and the columns beside it.' },
     blizzard: { name: 'Blizzard', from: ['circ', 'dia'], sector: 1e9, dmg: 20, rate: 0.75, text: 'Freezing blasts that slow a whole area, and sometimes stop enemies in place.' },
     laser: { name: 'Laser', from: ['tri', 'dia'], sector: 1e9, dmg: 19, rate: 4, text: 'A beam that ignores plating and grows up to three times stronger the longer it stays on one target.' },
@@ -62,8 +62,8 @@ const Core = (() => {
     ],
 
   };
-  const FUSE = 10, fused = p => !!p && !!TYPES[p.t].from;
-  const growth = p => fused(p) ? 1.35 ** (Math.floor(p.l / 10) - 1) : 1; // fusions have no choices to make; they get stronger by themselves every 10 levels
+  const FUSE = 40, fused = p => !!p && !!TYPES[p.t].from;
+  const growth = p => !fused(p) ? 1 : p.l < 40 ? 1.35 ** (Math.floor(p.l / 10) - 1) : 1.3 * 1.35 ** (Math.floor(p.l / 10) - 4); // fusions get stronger by themselves every 10 levels; below 40 only fusions made before 2.6
   const form = p => p.f ? p.f[0] : ''; // the first choice decides what kind of shape it became
   const stage = p => p.f ? p.f.length : 0;
   const powersOf = p => [...(p.f || '')].map((q, n) => FORMS[p.t][n]['abc'.indexOf(q)]);
@@ -144,7 +144,7 @@ const Core = (() => {
     waves: { name: 'Front line', tiers: [10, 40, 100], text: n => `Clear ${n} waves`, at: s => s.top },
     bosses: { name: 'Giant slayer', tiers: [1, 5, 12], text: n => n === 1 ? 'Beat a boss' : `Beat ${n} bosses`, at: s => Math.floor(s.top / WAVES) },
     merges: { name: 'Fusion', tiers: [25, 250, 1500], text: n => `Merge ${n} times`, at: s => s.merges },
-    level: { name: 'High rise', tiers: [5, 10, 18], text: n => `Build a level ${n} shape`, at: s => s.stats.best },
+    level: { name: 'High rise', tiers: [10, 25, 40], text: n => `Build a level ${n} shape`, at: s => s.stats.best },
     evolved: { name: 'New form', tiers: [1, 10, 40], text: n => n === 1 ? 'Evolve a shape' : `Evolve ${n} shapes`, at: s => s.stats.evolved },
     kills: { name: 'Clean sweep', tiers: [100, 1500, 8000], text: n => `Destroy ${n} enemies`, at: s => s.stats.kills },
     clean: { name: 'Untouched', tiers: [5, 30, 100], text: n => `Clear ${n} waves with no wall damage`, at: s => s.stats.clean },
@@ -153,7 +153,7 @@ const Core = (() => {
     pure: { name: 'Purist', tiers: [1, 10, 30], text: n => `Clear ${n === 1 ? 'a wave' : `${n} waves`} with one kind of attacker`, at: s => s.stats.pure },
     few: { name: 'Small army', tiers: [1, 5, 20], text: n => `From sector 2, clear ${n === 1 ? 'a wave' : `${n} waves`} with 5 shapes or fewer`, at: s => s.stats.few },
     golds: { name: 'Star catcher', tiers: [1, 8, 25], text: n => n === 1 ? 'Catch a golden star' : `Catch ${n} golden stars`, at: s => s.stats.golds },
-    fused: { name: 'Alchemist', tiers: [1, 5, 15], text: n => n === 1 ? 'Fuse two different shapes' : `Make ${n} fusions`, at: s => s.stats.fused },
+    fused: { name: 'Alchemist', tiers: [1, 3, 8], text: n => n === 1 ? 'Fuse two different shapes' : `Make ${n} fusions`, at: s => s.stats.fused },
     duels: { name: 'Rival', tiers: [1, 3, 10], text: n => n === 1 ? "Beat a friend's challenge" : `Beat ${n} different challenges`, at: s => s.stats.duels.length },
   };
   // Where one achievement stands: the tier being worked on, how far along it is, and whether it can be claimed.
@@ -184,22 +184,23 @@ const Core = (() => {
 
   /* ---------- numbers ---------- */
   const sectorOf = w => Math.floor(w / WAVES) + 1;
-  const TUNE = [1, 1, 1, 1, 1, 1, 1, 1, 1.3, 1.3, 1.3, 1.3, 1.27, 1.3, 1.3, 0.85, 1.3, 1.2, 0.85, 1.3, 0.88, 1.3, 0.89, 0.99, 0.98, 1.3, 1.27, 0.65, 1.3, 0.55, 1.29, 1.3, 2.05, 0.55, 1.81, 1.59, 1.86, 1.9, 1.14, 1.57, 1.87, 2.17, 1.26, 1, 1.05, 2.19, 1.61, 2.01, 2.2, 1.9, 1.83, 1.66, 2.02, 2.2, 2.2, 2.17, 2.02, 2.2, 2.2, 2.17, 1.19, 2.09, 1.5, 1.74, 1.81, 1.21, 1.38, 1.8, 0.99, 2.2, 2.2, 1.98, 2.2, 1.33, 2.2, 2.2, 1.9, 2.07, 1.89, 1.99];
+  const TUNE = [1, 1, 1, 1, 1, 0.74, 0.73, 0.68, 1.29, 0.65, 0.98, 0.65, 0.55, 0.78, 0.96, 0.55, 1.02, 0.65, 0.55, 1.09, 0.86, 1.07, 1.22, 0.78, 1.21, 1.26, 1.3, 1.19, 1.28, 0.62, 0.75, 0.91, 1.68, 0.78, 1.73, 1.38, 1.31, 1.58, 1.12, 0.68, 1, 1.64, 1.21, 1.3, 1.56, 1.92, 1.18, 1.23, 1.93, 1.83, 1.74, 1.76, 1.22, 1.95, 1.92, 1.32, 1.49, 2.09, 2.14, 2.17, 1.7, 2.08, 1.45, 1.35, 1.62, 1.37, 1.5, 1.74, 1.38, 2.2, 2.2, 1.83, 2.2, 1.9, 2.2, 2.2, 2.2, 2.09, 2.2, 1.92];
   const TAIL = TUNE.slice(-16).reduce((a, b) => a + b, 0) / 16 || 1;
+  const HP_GROW = 1.5, COST_GROW = 1.33;
   const tune = w => TUNE[w] || TAIL; // past the measured waves, carry on at the average of the last two sectors
-  const hpBase = w => tune(w) * 30 * 1.25 ** w;
+  const hpBase = w => tune(w) * 30 * HP_GROW ** w;
   const waveReward = w => 24 * 1.13 ** w * (w < 6 ? 1.5 : 1);
   const power = l => 2.15 ** (l - 1);
-  const cost = l => 10 * 2 ** (l - 1);
+  const cost = l => 10 * COST_GROW ** (l - 1); // since 2.6 levels cost less each, so shapes can finish evolving (level 40) during the campaign
   const rowsOf = s => { if (s.v !== 2) throw Error('This save needs upgradeSave first'); return 2 + s.up.rows; };
   const maxHp = s => 10 + s.up.core * 3;
-  const ampOf = p => (0.2 + 0.06 * p.l) * growth(p) * (form(p) === 'a' ? 1.8 : 1) * mods(p).amp;
-  const earnOf = p => 0.08 * p.l * growth(p) * (form(p) === 'a' ? 1.75 : 1) * mods(p).earn;
+  const ampOf = p => (0.2 + 0.03 * p.l) * growth(p) * (form(p) === 'a' ? 1.8 : 1) * mods(p).amp;
+  const earnOf = p => 0.04 * p.l * growth(p) * (form(p) === 'a' ? 1.75 : 1) * mods(p).earn;
 
   function newGame() {
     const s = {
       v: 2, grid: 2, w: 0, top: 0, hp: 10, energy: 45, shards: 0, board: Array(COLS * MAX_ROWS).fill(null),
-      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, warm: 0, mode: 'normal', lost: 0, taught: [], merges: 0, medals: {}, stats: { best: 1, evolved: 0, kills: 0, clean: 0, streak: 0, pure: 0, few: 0, golds: 0, fused: 0, dry: 0, wins: 0, losses: 0, duels: [] }, sound: true, seen: Date.now(),
+      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, warm: 0, mode: 'normal', lost: 0, taught: [], merges: 0, medals: {}, stats: { best: 1, evolved: 0, kills: 0, clean: 0, streak: 0, pure: 0, few: 0, golds: 0, fused: 0, dry: 0, wins: 0, losses: 0, duels: [] }, sound: true, seen: Date.now(), climb: 1,
     };
     s.offers = [{ t: 'tri', l: 1 }, { t: 'tri', l: 1 }, { t: 'circ', l: 1 }];
     return s;
@@ -213,6 +214,8 @@ const Core = (() => {
     s.grid = 2; if (!old.grid) s.up.rows = Math.min(UPGRADES.rows.max, s.up.rows + 1);
     const wide = old.v === 1 ? 5 : COLS;
     old.board.forEach((p, i) => { if (p) s.board[Math.floor(i / wide) * COLS + i % wide] = p; });
+    // 2.6 made levels cheaper and enemies tougher. Boards from before are raised to about where a new player would be by then, keeping their choices.
+    if (!old.climb) { s.climb = 1; s.board = s.board.map(p => p ? { ...p, l: Math.min(MAX_LEVEL - 1, Math.round(p.l * 1.8)) } : p); s.offers = []; }
     s.medals = { ...old.medals }; s.stats = { ...fresh.stats, ...old.stats };
     const on = s.board.filter(Boolean);
     s.stats.best = Math.max(s.stats.best, ...on.map(p => p.l)); s.stats.evolved = Math.max(s.stats.evolved, on.filter(p => p.f).length);
@@ -256,8 +259,8 @@ const Core = (() => {
   // A fusion also grows by taking in either shape it was made from.
   const kin = (a, b) => a.t === b.t || (TYPES[a.t].from || []).includes(b.t) || (TYPES[b.t].from || []).includes(a.t);
   const same = (a, b) => a && b && a.l === b.l && a.l < MAX_LEVEL && kin(a, b);
-  // The fusion two shapes would make, or null. Only at levels 10, 20 and 30, when they could also evolve.
-  const fusionOf = (a, b) => !a || !b || a.t === b.t || a.l !== b.l || a.l % FUSE || a.l >= MAX_LEVEL ? null : Object.keys(TYPES).find(k => TYPES[k].from && TYPES[k].from.includes(a.t) && TYPES[k].from.includes(b.t)) || null;
+  // The fusion two shapes would make, or null. Both must have made all their evolution choices, and be the same level.
+  const fusionOf = (a, b) => !a || !b || a.t === b.t || a.l !== b.l || a.l >= MAX_LEVEL || fused(a) || fused(b) || stage(a) < STAGES || stage(b) < STAGES ? null : Object.keys(TYPES).find(k => TYPES[k].from && TYPES[k].from.includes(a.t) && TYPES[k].from.includes(b.t)) || null;
   function fuse(s, from, to) {
     const t = from !== to && fusionOf(s.board[from], s.board[to]); if (!t) return null;
     s.board[to] = { t, l: s.board[to].l }; s.board[from] = null; s.stats.fused++; return t;
@@ -338,7 +341,7 @@ const Core = (() => {
   const HIT = { tria: 3, trib: 0.62, tric: 0.85, circc: 0.9, diaa: 1.4, diac: 1.1, penta: 2.5, pentb: 0.6 }, RATE = { tria: 0.42, trib: 2, penta: 0.5, pentb: 2 };
   const damage = (s, i) => { const p = s.board[i]; return TYPES[p.t].dmg ? TYPES[p.t].dmg * power(p.l) * growth(p) * (HIT[p.t + form(p)] || 1) * mods(p).dmg * boost(s, i) * (1 + s.up.power * 0.12) : 0; };
   const rateOf = (s, p, i = -1) => TYPES[p.t].rate * (RATE[p.t + form(p)] || 1) * mods(p).rate * (i < 0 ? 1 : 1 + around(s, i, 'quick')) * (p.t === 'tri' && has(s, 'twin') ? 0.9 : 1);
-  const slowOf = p => form(p) === 'a' ? Math.min(0.82, 0.5 + 0.03 * p.l) : Math.min(0.7, 0.32 + 0.03 * p.l);
+  const slowOf = p => form(p) === 'a' ? Math.min(0.82, 0.5 + 0.015 * p.l) : Math.min(0.7, 0.32 + 0.015 * p.l);
   const earnMult = s => (1 + s.up.bounty * 0.1) * (1 + s.board.reduce((a, p) => a + (p && (p.t === 'sq' || p.t === 'bank') ? earnOf(p) : 0), 0));
 
   function buyUpgrade(s, k, rand) {
@@ -672,24 +675,25 @@ const Core = (() => {
   const readForm = (n, base) => { let len = 0; while ((base ** (len + 1) - 1) / (base - 1) <= n) len++; let v = n - (base ** len - 1) / (base - 1), f = ''; for (let i = 0; i < len; i++) { f = 'abc'[v % base] + f; v = Math.floor(v / base); } return f; };
   // points: the score to beat, as waves * 100 + percent of the wave that broke through
   function packChallenge(s, w, points) {
-    const body = ['5', b36(w), b36(s.up.power), b36(s.up.crit), b36(s.up.core), b36(s.up.rows), b36(points), b36(s.perks.reduce((a, k) => a + (P.includes(k) ? 2 ** P.indexOf(k) : 0), 0)),
+    const body = ['6', b36(w), b36(s.up.power), b36(s.up.crit), b36(s.up.core), b36(s.up.rows), b36(points), b36(s.perks.reduce((a, k) => a + (P.includes(k) ? 2 ** P.indexOf(k) : 0), 0)),
       s.board.map((p, i) => p ? b36(i) + b36(T.indexOf(p.t) * 121 + packForm(p.f || ''), 2) + b36(p.l, 2) : '').join('')].join('-');
     return body + '-' + check(body);
   }
   // Codes come from links, so nothing in them is trusted: anything odd gives null.
   function readChallenge(code) {
-    if (typeof code !== 'string' || !/^[345](-[0-9a-z]{1,6}){7}-([0-9a-z]{5}){1,30}-[0-9a-z]{3}$/.test(code)) return null;
+    if (typeof code !== 'string' || !/^[3456](-[0-9a-z]{1,6}){7}-([0-9a-z]{5}){1,30}-[0-9a-z]{3}$/.test(code)) return null;
     const cut = code.lastIndexOf('-'); if (check(code.slice(0, cut)) !== code.slice(cut + 1)) return null;
     const f = code.split('-'), n = f.slice(1, 8).map(q => parseInt(q, 36)); if (code[0] === '3') n[4]++; // links from before boards started with two rows
     const [w, power, crit, core, rows, points, bits] = n;
     if (w > 400 || power > UPGRADES.power.max || crit > UPGRADES.crit.max || core > UPGRADES.core.max || rows > UPGRADES.rows.max || points > 40000 || bits >= 2 ** P.length) return null;
-    const s = newGame(), base = code[0] === '5' ? 3 : 2, kinds = base === 3 ? 121 : 31; Object.assign(s.up, { power, crit, core, rows });
+    const s = newGame(), base = code[0] >= '5' ? 3 : 2, kinds = base === 3 ? 121 : 31; Object.assign(s.up, { power, crit, core, rows });
     for (const q of f[8].match(/.{5}/g)) {
       const i = parseInt(q[0], 36), k = parseInt(q.slice(1, 3), 36), l = parseInt(q.slice(3), 36), t = T[Math.floor(k / kinds)], picks = readForm(k % kinds, base);
       if (!t || i >= rowsOf(s) * COLS || s.board[i] || l < 1 || l > MAX_LEVEL || picks.length > Math.min(STAGES, Math.floor(l / 5))) return null; // shapes evolved every 5 levels in version 1.9 and 2.0, and keep what they chose
-      s.board[i] = picks ? { t, l, f: picks } : { t, l };
+      const at = code[0] < '6' ? Math.min(MAX_LEVEL - 1, Math.round(l * 1.8)) : l; // links from before 2.6 get the same catch-up as saves
+      s.board[i] = picks ? { t, l: at, f: picks } : { t, l: at };
     }
-    if (s.board.some(p => fused(p) && (p.f || p.l < FUSE)) || !s.board.some(p => p && TYPES[p.t].dmg)) return null;
+    if (s.board.some(p => fused(p) && p.f) || !s.board.some(p => p && TYPES[p.t].dmg)) return null;
     return Object.assign(s, { w, top: w, hp: maxHp(s), energy: 0, offers: [], perks: P.filter((_, i) => Math.floor(bits / 2 ** i) % 2), ch: { from: w, target: points, waves: 0, part: 0 } });
   }
 

@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '2.5'; // set by tools/release.js, together with version.json
+const VERSION = '2.6'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -772,8 +772,8 @@ function describe(p, cell) {
   if (p.t === 'sq') n = `Energy earned +${Math.round(Core.earnOf(p) * 100)}%.`;
   if (p.t === 'hex') n = `Shapes beside it deal +${Math.round(Core.ampOf(p) * 100)}% damage.`;
   if (Core.fused(p)) return `<b>${T.name}, level ${p.l}.</b> ${T.text} ${n} <b>Merge it with another ${T.name.toLowerCase()}, or a ${T.from.map(k => Core.TYPES[k].name.toLowerCase()).join(' or ')}, of the same level.</b>`;
-  const mates = p.l % Core.FUSE === 0 && p.l < 40 && Object.values(Core.TYPES).filter(q => q.from && q.from.includes(p.t)).map(q => `${Core.TYPES[q.from.find(k => k !== p.t)].name.toLowerCase()} (${q.name})`);
-  if (mates && mates.length) n += ` <b>Can fuse with a level ${p.l} ${mates.join(', ')}.</b>`;
+  const mates = p.l >= 30 && Object.values(Core.TYPES).filter(q => q.from && q.from.includes(p.t)).map(q => `${Core.TYPES[q.from.find(k => k !== p.t)].name.toLowerCase()} (${q.name})`);
+  if (mates && mates.length) n += Core.stage(p) >= Core.STAGES && p.l < 50 ? ` <b>Fully evolved: can fuse with a level ${p.l} fully evolved ${mates.join(', ')}.</b>` : ` <b>After its last evolution at level 40, it can fuse with a ${mates.join(', ')}.</b>`;
   if (more) n += ` <b>Plus: ${more}.</b>`;
   if (Core.canEvolve(p)) n += ' <b>Ready to evolve.</b>';
   else if (Core.stage(p) < Core.STAGES) n += ` <b>Evolves at level ${(Core.stage(p) + 1) * Core.EVOLVE}.</b>`;
@@ -1275,7 +1275,7 @@ function menu() {
 function guide() {
   const open = Core.unlocked(s), entry = ([k, E]) => `<div class="perk"><canvas data-foe="${k}"></canvas><span><b>${E.name}</b>${E.text}</span></div>`;
   show(`${bar('Shapes and enemies', `Shapes evolve every ${Core.EVOLVE} levels`)}<div class="ups">${Object.entries(Core.TYPES).filter(([, T]) => !T.from).map(([k, T]) => `<div class="perk"><canvas data-shape="${k}"></canvas><span><b>${T.name}</b>${open.includes(k) ? T.text : `Unlocks in sector ${T.sector}.`}</span></div>`).join('')}</div>
-    <h3>Fusions</h3><p class="hint">Two different shapes can fuse when both are level 10, 20 or 30. Drop one on the other.</p><div class="ups">${Object.entries(Core.TYPES).filter(([, T]) => T.from).map(([k, T]) => `<div class="perk"><canvas data-shape="${k}"></canvas><span><b>${T.name}</b>${T.from.map(q => Core.TYPES[q].name).join(' + ')}. ${T.text}</span></div>`).join('')}</div>
+    <h3>Fusions</h3><p class="hint">Two different shapes can fuse once both have finished evolving: level 40, all four choices made, and the same level. Drop one on the other.</p><div class="ups">${Object.entries(Core.TYPES).filter(([, T]) => T.from).map(([k, T]) => `<div class="perk"><canvas data-shape="${k}"></canvas><span><b>${T.name}</b>${T.from.map(q => Core.TYPES[q].name).join(' + ')}. ${T.text}</span></div>`).join('')}</div>
     <h3>Enemies</h3><div class="ups">${Object.entries(Core.ENEMIES).filter(([k]) => k !== 'boss').map(entry).join('')}</div>
     <h3>Bosses</h3><p class="hint">One ends each sector. They switch columns, and one breach ends the wave.</p><div class="ups">${Object.entries(Core.BOSSES).map(entry).join('')}</div>`, 'sheet');
 }
