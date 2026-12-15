@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '2.7'; // set by tools/release.js, together with version.json
+const VERSION = '2.8'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -149,30 +149,34 @@ const cardX = i => 12 + i * (cardW() + 8);
 const offerFrom = (x, y) => y < L.shopY || y > L.shopY + L.shopH ? -1 : s.offers.findIndex((_, i) => x >= cardX(i) && x <= cardX(i) + cardW());
 
 /* ---------- shapes ---------- */
-function poly(c, x, y, r, n, rot) { c.beginPath(); for (let i = 0; i < n; i++) c.lineTo(x + Math.cos(rot + i * TAU / n) * r, y + Math.sin(rot + i * TAU / n) * r); c.closePath(); }
-function path(c, t, x, y, r) {
-  if (t === 'tri') poly(c, x, y + r * 0.14, r, 3, -Math.PI / 2);
-  else if (t === 'circ') { c.beginPath(); c.arc(x, y, r * 0.9, 0, TAU); }
-  else if (t === 'sq') poly(c, x, y, r * 1.02, 4, Math.PI / 4);
-  else if (t === 'dia') poly(c, x, y, r * 0.98, 4, 0);
-  else if (t === 'rocket') { c.beginPath(); c.moveTo(x, y - r * 1.15); c.bezierCurveTo(x + r * 0.8, y - r * 0.45, x + r * 0.75, y + r * 0.3, x + r * 0.62, y + r * 0.6); c.lineTo(x + r * 1.0, y + r * 0.95); c.lineTo(x - r * 1.0, y + r * 0.95); c.lineTo(x - r * 0.62, y + r * 0.6); c.bezierCurveTo(x - r * 0.75, y + r * 0.3, x - r * 0.8, y - r * 0.45, x, y - r * 1.15); c.closePath(); }
-  else if (t === 'blizzard') { c.beginPath(); for (let i = 0; i < 12; i++) { const a = -Math.PI / 2 + i * TAU / 12, q = i % 2 ? r * 0.74 : r * 1.1; c.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } c.closePath(); }
-  else if (t === 'laser') { c.beginPath(); c.moveTo(x, y - r * 1.2); c.lineTo(x + r * 0.8, y - r * 0.1); c.lineTo(x + r * 0.5, y + r * 0.95); c.lineTo(x - r * 0.5, y + r * 0.95); c.lineTo(x - r * 0.8, y - r * 0.1); c.closePath(); }
-  else if (t === 'launcher') { c.beginPath(); c.moveTo(x - r * 0.42, y - r * 1.05); c.lineTo(x + r * 0.42, y - r * 1.05); c.lineTo(x + r * 0.5, y - r * 0.35); c.lineTo(x + r, y + r * 0.1); c.lineTo(x + r * 0.7, y + r * 0.95); c.lineTo(x - r * 0.7, y + r * 0.95); c.lineTo(x - r, y + r * 0.1); c.lineTo(x - r * 0.5, y - r * 0.35); c.closePath(); }
-  else if (t === 'bank') poly(c, x, y, r * 1.06, 8, Math.PI / 8);
-  else if (t === 'pent') poly(c, x, y + r * 0.05, r * 0.98, 5, -Math.PI / 2);
-  else poly(c, x, y, r * 0.92, 6, 0);
+function poly(c, x, y, r, n, rot, fresh = true) { if (fresh) c.beginPath(); for (let i = 0; i < n; i++) c[i ? 'lineTo' : 'moveTo'](x + Math.cos(rot + i * TAU / n) * r, y + Math.sin(rot + i * TAU / n) * r); c.closePath(); }
+// A fusion is drawn as the two shapes it was made from: the broader one outside, the other inside it.
+const BACK = { rocket: 'circ', blizzard: 'circ', laser: 'dia', launcher: 'pent', bank: 'hex' };
+const INNER = { circ: 0.66, dia: 0.56, pent: 0.6, hex: 0.62 };
+const twin = (t, x, y, r) => { const b = BACK[t], f = Core.TYPES[t].from.find(k => k !== b); return [[b, x, y, r * 1.06], [f, x, y - (f === 'tri' ? r * 0.04 : 0), r * INNER[b]]]; };
+function path(c, t, x, y, r, fresh = true) {
+  if (fresh) c.beginPath();
+  if (BACK[t]) { const [[k, u, v, s]] = twin(t, x, y, r); path(c, k, u, v, s, false); } // its outline is the outer shape
+  else if (t === 'tri') poly(c, x, y + r * 0.14, r, 3, -Math.PI / 2, false);
+  else if (t === 'circ') { c.moveTo(x + r * 0.9, y); c.arc(x, y, r * 0.9, 0, TAU); c.closePath(); }
+  else if (t === 'sq') poly(c, x, y, r * 1.02, 4, Math.PI / 4, false);
+  else if (t === 'dia') poly(c, x, y, r * 0.98, 4, 0, false);
+  else if (t === 'pent') poly(c, x, y + r * 0.05, r * 0.98, 5, -Math.PI / 2, false);
+  else poly(c, x, y, r * 0.92, 6, 0, false);
 }
 function piece(c, p, x, y, r, number = true) {
   if (r <= 0) return;
   if (Core.fused(p)) {
-    const [left, right] = pair(p.t);
-    path(c, p.t, x, y, r); c.lineJoin = 'round'; c.strokeStyle = INK; c.lineWidth = r * 0.46; c.stroke();
-    path(c, p.t, x, y, r); c.save(); c.clip(); c.fillStyle = left; c.fillRect(x - r * 1.5, y - r * 1.5, r * 1.5, r * 3); c.fillStyle = right; c.fillRect(x, y - r * 1.5, r * 1.5, r * 3);
-    c.fillStyle = 'rgba(255,255,255,.2)'; c.beginPath(); c.ellipse(x, y - r * 0.75, r * 0.95, r * 0.6, 0, 0, TAU); c.fill(); c.restore();
+    c.lineJoin = 'round';
+    for (const [n, [k, u, v, s]] of twin(p.t, x, y, r).entries()) {
+      path(c, k, u, v, s); c.strokeStyle = INK; c.lineWidth = s * (n ? 0.5 : 0.36); c.stroke();
+      path(c, k, u, v, s); c.fillStyle = c.strokeStyle = FILL[k]; c.lineWidth = s * 0.2; c.stroke(); c.fill();
+      c.strokeStyle = 'rgba(255,255,255,.55)'; c.lineWidth = Math.max(1, s * 0.07); path(c, k, u, v, s * 0.86); c.stroke();
+    }
     if (!number) return;
-    c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `800 ${r * 0.94}px ${font()}`; c.lineWidth = r * 0.3; c.strokeStyle = DARK; c.lineJoin = 'round';
-    const low = y + r * (p.t === 'rocket' || p.t === 'laser' ? 0.22 : 0.1); c.strokeText(p.l, x, low); c.fillStyle = '#fff'; c.fillText(p.l, x, low);
+    const [, [k, u, v, s]] = twin(p.t, x, y, r);
+    c.textAlign = 'center'; c.textBaseline = 'middle'; c.font = `800 ${r * (p.l > 9 ? 0.62 : 0.72)}px ${font()}`; c.lineWidth = r * 0.2; c.strokeStyle = DARK;
+    const low = y + r * (k === 'tri' ? 0.1 : 0.04); c.strokeText(p.l, u, low); c.fillStyle = '#fff'; c.fillText(p.l, u, low);
     return;
   }
   if (p.f) { path(c, p.t, x, y, r); c.strokeStyle = INK; c.lineJoin = 'round'; c.lineWidth = r * 0.56; c.stroke(); } // evolved shapes have a dark rim
@@ -481,7 +485,7 @@ function drawBattle() {
     cx.strokeStyle = cx.fillStyle = FILL[h.t]; cx.lineCap = 'round';
     for (let i = 3; i > 0; i--) { const [u, v] = spot(Math.max(0, q - i * 0.07)), [u2, v2] = spot(Math.max(0, q - (i - 1) * 0.07)); cx.globalAlpha = 0.5 - i * 0.12; cx.lineWidth = (big ? 12 : 8) - i * 2; cx.beginPath(); cx.moveTo(u, v); cx.lineTo(u2, v2); cx.stroke(); }
     cx.globalAlpha = 1; cx.lineCap = 'butt';
-    if (h.t === 'rocket') { cx.save(); cx.translate(x, y); cx.rotate(Math.atan2(ty - a.y, tx - a.x) + Math.PI / 2); cx.fillStyle = FILL.circ; cx.beginPath(); cx.moveTo(-3.5, 5); cx.lineTo(3.5, 5); cx.lineTo(0, 15 + Math.sin(real * 40) * 3); cx.fill(); cx.fillStyle = FILL.tri; path(cx, 'rocket', 0, 0, 7.5); cx.fill(); cx.restore(); }
+    if (h.t === 'rocket') { cx.save(); cx.translate(x, y); cx.rotate(Math.atan2(ty - a.y, tx - a.x) + Math.PI / 2); cx.fillStyle = FILL.circ; cx.beginPath(); cx.moveTo(-3.5, 5); cx.lineTo(3.5, 5); cx.lineTo(0, 15 + Math.sin(real * 40) * 3); cx.fill(); cx.fillStyle = FILL.tri; path(cx, 'tri', 0, 0, 7.5); cx.fill(); cx.restore(); }
     else if (h.t === 'blizzard') { cx.fillStyle = FILL.dia; path(cx, 'blizzard', x, y, 9); cx.fill(); cx.fillStyle = '#fff'; cx.beginPath(); cx.arc(x, y, 3.5, 0, TAU); cx.fill(); }
     else { cx.beginPath(); cx.arc(x, y, big ? 8 : 5, 0, TAU); cx.fill(); }
   }
