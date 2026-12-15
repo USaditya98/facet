@@ -183,12 +183,15 @@ button.mode{animation:none}
 #txTop div{text-align:center;display:grid}
 #txTop b{font-size:18px;font-weight:800}
 #txTop span{font-size:15px;color:var(--soft);min-height:20px}
-#txLow{grid-row:3;position:relative;padding:6px 14px calc(env(safe-area-inset-bottom) + 12px);display:grid;gap:8px;pointer-events:none}
+#txLow{position:absolute;left:0;right:0;padding:6px 14px calc(env(safe-area-inset-bottom) + 12px);display:grid;gap:8px;pointer-events:none}
 #txLow p{font-size:15px;line-height:1.4;color:var(--soft);min-height:63px}
-#txLow p b{color:var(--ink);display:block}
+#txLow p b{color:var(--ink)}
+#txLow p b.t{display:block}
 #txLow p em{font-style:normal;color:var(--ink)}
 #txLow div{display:flex;gap:8px}
 #txLow button{pointer-events:auto;flex:1}
+@keyframes nudge{50%{box-shadow:0 0 0 5px #FFB31A}}
+#txMine.pulse{animation:nudge 1.1s ease-in-out infinite}
 #txMine.on{background:#D6488C;color:#fff;font-weight:700}
 #txCover{position:absolute;inset:0;z-index:2;background:var(--bg);display:grid;place-content:center;gap:8px;text-align:center;border-radius:0}
 #txCover b{font-size:30px;font-weight:800}

@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '2.9'; // set by tools/release.js, together with version.json
+const VERSION = '3.0'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }

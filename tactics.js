@@ -123,6 +123,28 @@ const Tactics = (() => {
     return best;
   }
 
+  /* ---------- the guided first game ---------- */
+  // A small scripted board. Each step says what to do; need is the one action allowed, reply is what the other side does next.
+  function lesson() {
+    const g = newGame(); g.board.fill(null);
+    const put = (r, c, t, side) => { g.board[at(r, c)] = { t, side, frozen: 0 }; };
+    put(7, 3, 'sq', 0); put(7, 4, 'hex', 0); put(6, 2, 'tri', 0); put(6, 4, 'circ', 0); put(6, 5, 'pent', 0); put(7, 7, 'dia', 0);
+    put(1, 2, 'sq', 1); put(2, 1, 'tri', 1); put(4, 4, 'circ', 1); put(3, 4, 'dia', 1); put(0, 7, 'pent', 1);
+    const A = (r, c, r2, c2, kind) => ({ from: at(r, c), to: at(r2, c2), kind }), wait1 = A(0, 7, 0, 6, 'move'), wait2 = A(0, 6, 0, 7, 'move');
+    const steps = [
+      { say: 'This green square with a dot is <b>your core</b>. The dark one at the top is the enemy core. <b>Destroy the enemy core to win.</b>' },
+      { say: 'Each turn you do one thing with one shape: <b>move it</b> or <b>attack</b>. Tap your <b>triangle</b>, then tap the grey dot to move it forward.', need: A(6, 2, 5, 2, 'move'), reply: A(2, 1, 2, 2, 'move') },
+      { say: 'An enemy triangle stepped in front of you. Triangles shoot straight ahead, up to 3 squares. Tap your triangle, then tap the <b>red ring</b> to shoot.', need: A(5, 2, 2, 2, 'hit'), reply: wait1 },
+      { say: 'The enemy circle is aiming at your circle. Tap your <b>diamond</b>, then the <b>blue ring</b>. A frozen shape skips its next turn.', need: A(7, 7, 4, 4, 'freeze'), reply: wait2 },
+      { say: 'It is frozen. Circles are cannons: they hit exactly 2 squares away, even over other shapes. Tap your <b>circle</b>, then the red ring.', need: A(6, 4, 4, 4, 'hit'), reply: wait1 },
+      { say: 'Pentagons hide mines that only you can see. Tap your <b>pentagon</b>, tap <b>Lay a mine</b> below the board, then tap the pink ring.', need: A(6, 5, 5, 6, 'mine'), reply: A(3, 4, 5, 6, 'move') },
+      { say: 'Boom! The enemy diamond walked onto your mine. One more thing: shapes next to your <b>hexagon</b> reach 1 square further.' },
+      { say: 'Now go for the core. Move your triangle forward once more.', need: A(5, 2, 4, 2, 'move'), reply: wait2 },
+      { say: 'The enemy core is 3 squares ahead. <b>Shoot it to win!</b>', need: A(4, 2, 1, 2, 'hit') },
+    ];
+    return { g, steps };
+  }
+
   /* ---------- links: a game is its list of actions ---------- */
   const ABC = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
   // Each action is two letters, the squares it goes from and to. A mine is marked with a leading '.'.
@@ -141,6 +163,6 @@ const Tactics = (() => {
     return g;
   }
 
-  return { N, DRAW, SHAPES, LEVELS, newGame, clone, actions, actionsOf, act, pass, linked, think, score, pack, unpack };
+  return { N, DRAW, SHAPES, LEVELS, newGame, clone, actions, actionsOf, act, pass, linked, think, score, pack, unpack, lesson };
 })();
 if (typeof module !== 'undefined') module.exports = Tactics;

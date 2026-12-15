@@ -5,7 +5,7 @@ const TX = (() => {
   const PAY = { easy: 1, medium: 2, hard: 3 }, LEVEL = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
   const RED = '#F0503C', BLUE = '#2F7BEF';
   // game: { mode: 'ai' | 'local' | 'link', level, id, me (the side at the bottom, for 'ai' and 'link') }
-  let seat = 0, g = null, game = null, sel = -1, mineMode = false, busy = false, cover = false, anim = null, parts = [], flashes = [], last = 0, raf = 0, sent = false;
+  let steps = null, k = 0, seat = 0, g = null, game = null, sel = -1, mineMode = false, busy = false, cover = false, anim = null, parts = [], flashes = [], last = 0, raf = 0, sent = false;
   const cv = el('txBoard'), c = cv.getContext('2d');
   const box = { x: 0, y: 0, size: 0 };
   const acct = () => base || s; // your own game, even during a daily or friend challenge
@@ -13,7 +13,8 @@ const TX = (() => {
 
   /* ---------- whose view ---------- */
   const viewer = () => game.mode === 'local' ? seat : game.me; // the side shown at the bottom; on one phone it turns once the next player taps in
-  const human = () => !g.over && (game.mode === 'local' ? !cover && seat === g.turn : g.turn === game.me);
+  const step = () => steps && steps[k] || {};
+  const human = () => game.mode === 'tutor' ? !g.over && g.turn === 0 && !!step().need : !g.over && (game.mode === 'local' ? !cover && seat === g.turn : g.turn === game.me);
   const flip = () => viewer() === 1;
   const sqXY = i => { let r = Math.floor(i / N), q = i % N; if (flip()) { r = N - 1 - r; q = N - 1 - q; } const z = box.size / N; return { x: box.x + q * z + z / 2, y: box.y + r * z + z / 2, z }; };
   const sqAt = (x, y) => { const z = box.size / N; let q = Math.floor((x - box.x) / z), r = Math.floor((y - box.y) / z); if (q < 0 || r < 0 || q >= N || r >= N) return -1; if (flip()) { r = N - 1 - r; q = N - 1 - q; } return r * N + q; };
@@ -24,39 +25,44 @@ const TX = (() => {
     g = next; game = gameIn; sel = -1; mineMode = false; busy = false; anim = null; parts = []; flashes = []; sent = false;
     cover = game.mode === 'local' && g.ply > 0; seat = g.turn;
     el('tx').hidden = false; document.body.classList.add('tx-on'); close();
-    el('txTitle').textContent = game.mode === 'ai' ? `Tactics · ${LEVEL[game.level]}` : game.mode === 'local' ? 'Tactics · Two players' : 'Tactics · Friend';
+    steps = game.mode === 'tutor' ? game.steps : null; k = 0;
+    el('txTitle').textContent = game.mode === 'tutor' ? 'Learn to play' : game.mode === 'ai' ? `Tactics · ${LEVEL[game.level]}` : game.mode === 'local' ? 'Tactics · Two players' : 'Tactics · Friend';
     resize(); save(); status(); if (!raf) raf = requestAnimationFrame(frame);
     if (!g.over && !human() && game.mode === 'ai') later(0.5);
     if (g.over) setTimeout(over, 300);
   }
   function leave() { el('tx').hidden = true; document.body.classList.remove('tx-on'); g = null; cancelAnimationFrame(raf); raf = 0; close(); refresh(); }
   function resize() {
-    const r = el('tx').getBoundingClientRect(), top = el('txTop').getBoundingClientRect().bottom - r.top, low = el('txLow').getBoundingClientRect().top - r.top;
-    const size = Math.max(160, Math.min(r.width - 20, low - top - 16)), dpr = Math.min(3, devicePixelRatio || 1);
+    const r = el('tx').getBoundingClientRect(), top = el('txTop').getBoundingClientRect().bottom - r.top;
+    const size = Math.max(160, Math.min(r.width - 20, r.height - top - 230)), dpr = Math.min(3, devicePixelRatio || 1); // leave room under the board for the words and buttons
     cv.style.width = r.width + 'px'; cv.style.height = r.height + 'px'; cv.width = r.width * dpr; cv.height = r.height * dpr; c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    box.size = size; box.x = (r.width - size) / 2; box.y = top + (low - top - size) / 2;
+    box.size = size; box.x = (r.width - size) / 2; box.y = top + 10;
+    el('txLow').style.top = box.y + size + 14 + 'px';
   }
   function status() {
     if (!g) return;
     let t;
     if (g.over) t = g.over.winner < 0 ? 'Draw' : `${who(g.over.winner)} won`;
     else if (game.mode === 'link' && g.turn !== game.me) t = sent ? 'Waiting for your friend' : 'Send your move';
+    else if (game.mode === 'tutor') t = `Step ${k + 1} of ${steps.length}`;
     else if (!human()) t = 'Computer is thinking…';
     else t = game.mode === 'local' ? `${who(g.turn)}'s turn` : 'Your turn';
     el('txStatus').textContent = t;
     const p = sel >= 0 && g.board[sel], S = p && T.SHAPES[p.t];
-    el('txInfo').innerHTML = cover ? '' : p ? `<b>${S.name}${p.frozen ? ' (frozen)' : ''}</b> ${S.moves} ${S.attack}${T.linked(g, sel) ? ' <em>Next to a hexagon: +1 reach, can’t be frozen.</em>' : ''}`
+    el('txInfo').innerHTML = game.mode === 'tutor' ? (g.over ? '' : step().say || '') : cover ? '' : p ? `<b class="t">${S.name}${p.frozen ? ' (frozen)' : ''}</b> ${S.moves} ${S.attack}${T.linked(g, sel) ? ' <em>Next to a hexagon: +1 reach, can’t be frozen.</em>' : ''}`
       : g.over ? '' : human() ? 'Tap one of your shapes to see where it can move and attack.' : '';
     const pent = p && p.t === 'pent' && p.side === g.turn && human() && T.actionsOf(g, sel).some(a => a.kind === 'mine');
     el('txMine').hidden = !pent; el('txMine').classList.toggle('on', mineMode);
     el('txMine').textContent = mineMode ? 'Laying a mine' : 'Lay a mine';
+    el('txMine').classList.toggle('pulse', !!(pent && game.mode === 'tutor' && step().need && step().need.kind === 'mine' && !mineMode));
+    el('txNext').hidden = !(game.mode === 'tutor' && !g.over && !step().need && !anim);
     el('txSend').hidden = !(game.mode === 'link' && g.turn !== game.me && !g.over);
     el('txCover').hidden = !cover;
     if (cover) el('txCover').innerHTML = `<b>${who(g.turn)}</b><span>Pass the phone, then tap to start your turn.</span>`;
   }
 
   /* ---------- playing ---------- */
-  const choices = () => sel < 0 ? [] : T.actionsOf(g, sel).filter(a => mineMode ? a.kind === 'mine' : a.kind !== 'mine');
+  const choices = () => { if (sel < 0) return []; const all = T.actionsOf(g, sel).filter(a => mineMode ? a.kind === 'mine' : a.kind !== 'mine'); if (game.mode !== 'tutor') return all; const n = step().need; return n && !anim ? all.filter(a => a.from === n.from && a.to === n.to && a.kind === n.kind) : []; };
   function tap(e) {
     if (!g || busy || anim) return;
     if (cover) { cover = false; seat = g.turn; status(); return; }
@@ -65,6 +71,7 @@ const TX = (() => {
     const a = choices().find(q => q.to === i);
     if (a) return play(a);
     const p = g.board[i];
+    if (game.mode === 'tutor' && i !== (step().need || {}).from) { if (p && p.side === 0) toast('Follow the glowing square'); return; }
     if (p && p.side === g.turn && i !== sel) { sel = i; mineMode = false; tone(660, 0.06, 'triangle', 0.06); }
     else sel = -1;
     status();
@@ -84,6 +91,7 @@ const TX = (() => {
     const { a, r, side } = anim; anim = null;
     const p = sqXY(a.to);
     if (r.killed) { burst(p.x, p.y, FILL[r.killed.t], r.boom ? 26 : 16); if (r.boom) { flashes.push({ x: p.x, y: p.y, t: 0, c: FILL.pent }); tone(140, 0.3, 'sawtooth', 0.08, 60); } }
+    if (game.mode === 'tutor') { if (side === 0 && step().reply && !g.over) { const q = step().reply; setTimeout(() => { if (g && game.mode === 'tutor') play(q); }, 700); } else if (side === 1) k++; }
     if (game.mode === 'local' && !g.over && g.turn !== side) cover = true;
     if (game.mode === 'link' && !g.over && g.turn !== game.me) { save(); setTimeout(send, 450); }
     status();
@@ -101,6 +109,7 @@ const TX = (() => {
   /* ---------- the end ---------- */
   function over() {
     if (!g || !g.over || !el('modal').hidden) return;
+    if (game.mode === 'tutor') { own().learned = true; store(); for (let i = 0; i < 4; i++) setTimeout(() => confetti(), i * 150); return show(`<h2>You know the basics!</h2><p>Move or attack, one shape a turn, and protect your core. Try a real game against the computer. Easy is a good start.</p><div class="stack"><button class="primary" data-do="txEasy">Play the computer: Easy</button><button data-do="txRules">See every shape</button><button data-do="txLeave">Back to Facet</button></div>`); }
     const o = own(), w = g.over.winner, why = g.over.why === 'core' ? 'The core was destroyed.' : g.over.why === 'alone' ? 'Only the core was left.' : g.over.why === 'quiet' ? `No shape was hit for ${T.DRAW / 2} turns each.` : 'Nobody could act.';
     let title = w < 0 ? 'A draw' : game.mode === 'local' ? `${who(w)} wins` : w === game.me ? 'You win!' : game.mode === 'ai' ? 'The computer wins' : 'Your friend wins', pay = 0;
     if (!game.done) {
@@ -121,7 +130,7 @@ const TX = (() => {
 
   /* ---------- saving: a game is its list of actions ---------- */
   function save() {
-    if (!g) return; const o = own();
+    if (!g || game.mode === 'tutor') return; const o = own();
     if (game.mode === 'link') { o.links[game.id] = { moves: T.pack(g), me: game.me, at: Date.now() }; const ids = Object.keys(o.links).sort((a, b) => o.links[b].at - o.links[a].at); for (const k of ids.slice(5)) delete o.links[k]; }
     else if (!g.over) o.cur = { mode: game.mode, level: game.level, moves: T.pack(g) };
     store();
@@ -158,11 +167,11 @@ const TX = (() => {
     const o = own(), row = (icon, label, act, note = '') => `<button class="item" ${act}>${glyph(icon)}<b>${label}</b><span>${note}</span></button>`;
     const cur = o.cur && T.unpack(o.cur.moves), links = Object.entries(o.links).sort((a, b) => b[1].at - a[1].at);
     show(`${bar('Tactics', `Shapes on a chessboard. Wins against the computer: ${o.wins}`)}
-      <div class="ups">${cur ? row('update', 'Continue', 'data-do="txResume"', o.cur.mode === 'ai' ? `Against ${LEVEL[o.cur.level]}` : 'Two players') : ''}
+      <div class="ups">${o.learned ? '' : row('help', 'Learn to play', 'data-do="txLearn"', '<mark>Start here</mark>')}${cur ? row('update', 'Continue', 'data-do="txResume"', o.cur.mode === 'ai' ? `Against ${LEVEL[o.cur.level]}` : 'Two players') : ''}
       ${row('tactics', 'Play the computer: Easy', 'data-do="txEasy"', '1 shard a win')}${row('tactics', 'Play the computer: Medium', 'data-do="txMedium"', '2 shards a win')}${row('tactics', 'Play the computer: Hard', 'data-do="txHard"', '3 shards a win')}
       ${row('duels', 'Two players on this phone', 'data-do="txLocal"')}${row('send', 'Play a friend by link', 'data-do="txLink"', 'You move first')}
       ${links.map(([id, q]) => { const h = T.unpack(q.moves); return h ? row('send', 'Friend game', `data-txlink="${id}"`, h.over ? 'Finished' : h.turn === q.me ? 'Your turn' : 'Their turn') : ''; }).join('')}
-      ${row('help', 'How to play', 'data-do="txRules"')}</div>
+      ${o.learned ? row('help', 'Learn to play again', 'data-do="txLearn"', '2 minutes') : ''}${row('help', 'All the rules', 'data-do="txRules"')}</div>
       <p class="hint">Paid wins: up to 3 a day.</p>`, 'sheet');
   }
   function rules() {
@@ -192,6 +201,7 @@ const TX = (() => {
     const lastA = g.log.filter(Boolean).at(-1);
     if (lastA && !anim) for (const i of [lastA.from, lastA.to]) { const p = sqXY(i); c.fillStyle = FILL.circ; c.globalAlpha = 0.22; c.fillRect(p.x - z / 2, p.y - z / 2, z, z); c.globalAlpha = 1; }
     if (hidden) return;
+    if (game.mode === 'tutor' && step().need && g.turn === 0 && !anim) { const n = step().need, q = sqXY(sel === n.from && (n.kind !== 'mine' || mineMode) ? n.to : n.from), w = 0.5 + 0.5 * Math.sin(performance.now() / 180); c.strokeStyle = FILL.circ; c.lineWidth = 3 + w * 3; c.strokeRect(q.x - z / 2 + 3, q.y - z / 2 + 3, z - 6, z - 6); }
     // selection and choices
     if (sel >= 0) { const p = sqXY(sel); c.strokeStyle = INK; c.lineWidth = 3; c.strokeRect(p.x - z / 2 + 2, p.y - z / 2 + 2, z - 4, z - 4); }
     for (const a of choices()) {
@@ -224,6 +234,7 @@ const TX = (() => {
   el('txHelp').addEventListener('click', rules);
   el('txMine').addEventListener('click', () => { mineMode = !mineMode; status(); });
   el('txSend').addEventListener('click', send);
+  el('txNext').addEventListener('click', () => { if (game && game.mode === 'tutor') { k++; tone(660, 0.08, 'triangle', 0.06, 880); status(); } });
   new ResizeObserver(() => { if (g) resize(); }).observe(el('tx'));
   el('modal').addEventListener('click', e => { const b = e.target.closest('button[data-txlink]'); if (!b) return; const q = own().links[b.dataset.txlink], h = q && T.unpack(q.moves); if (h) open(h, { mode: 'link', id: b.dataset.txlink, me: q.me }); });
   Object.assign(DO, {
@@ -232,6 +243,7 @@ const TX = (() => {
     txLocal: () => start('local'), txLink: () => { start('link'); toast('Make your first move, then send the link.'); },
     txResume: () => { const o = own(), h = o.cur && T.unpack(o.cur.moves); if (h) open(h, { mode: o.cur.mode, level: o.cur.level, me: 0 }); },
     txAgain: () => start(game.mode, game.level), txLeave: leave,
+    txLearn: () => { const q = T.lesson(); open(q.g, { mode: 'tutor', me: 0, steps: q.steps }); },
   });
-  return { link, open: home, active: () => !!g, peek: i => ({ g, sel, at: i === undefined ? null : sqXY(i), game }) }; // peek: for tests
+  return { link, open: home, active: () => !!g, peek: i => ({ g, sel, k, at: i === undefined ? null : sqXY(i), game, need: steps && steps[k] && steps[k].need }) }; // peek: for tests
 })();
