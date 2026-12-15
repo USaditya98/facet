@@ -66,8 +66,8 @@ function play(planner, seed, limit, only, goal = 80, forms, mode = 'normal') {
   s.mode = mode; if (only) s.perks = [...only];
   while (s.top < goal && n < limit) {
     if (!only) for (const k of C.readyMedals(s)) while (C.claimMedal(s, k)) ;
+    if (!only) /* buy perks when affordable */ while (C.perkReady(s) || C.perksOwed(s)) { const q = C.roadChoices(s).filter(o => C.canBuy(s, o)); if (!q.length || !C.takePerk(s, q[Math.floor(rand() * q.length)].k)) break; }
     for (const k of ['rows', 'cards', 'power', 'bounty', 'crit', 'core']) while (C.buyUpgrade(s, k, rand)) ;
-    if (!only) while (C.perksOwed(s)) { const q = C.perkChoices(s); C.takePerk(s, q[Math.floor(rand() * q.length)]); }
     shop(s, rand, planner);
     grow(s, rand, forms); fuseSome(s, rand, play.fuse);
     if (planner) arrange(s);

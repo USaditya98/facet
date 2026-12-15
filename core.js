@@ -1,7 +1,7 @@
 'use strict';
 /* Game rules only: no drawing, no DOM. Shared by the app and tools/simulate.js. */
 const Core = (() => {
-  const VERSION = '3.5'; // set by tools/release.js; must match ui.js
+  const VERSION = '3.6'; // set by tools/release.js; must match ui.js
   const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 50, EVOLVE = 10, STAGES = 4;
 
   const TYPES = {
@@ -256,7 +256,7 @@ const Core = (() => {
   function newGame() {
     const s = {
       v: 2, grid: 2, w: 0, top: 0, hp: 10, energy: 45, shards: 0, board: Array(COLS * MAX_ROWS).fill(null),
-      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, warm: 0, mode: 'normal', lost: 0, taught: [], merges: 0, medals: {}, stats: { best: 1, evolved: 0, kills: 0, clean: 0, streak: 0, pure: 0, few: 0, golds: 0, fused: 0, dry: 0, wins: 0, losses: 0, duels: [] }, sound: true, seen: Date.now(), climb: 1, road: { row: 0, lane: 1, lap: 0 },
+      up: Object.fromEntries(Object.keys(UPGRADES).map(k => [k, 0])), offers: [], perks: [], seed: Math.floor(Math.random() * 2 ** 31), rolled: false, warm: 0, mode: 'normal', lost: 0, taught: [], merges: 0, medals: {}, stats: { best: 1, evolved: 0, kills: 0, clean: 0, streak: 0, pure: 0, few: 0, golds: 0, fused: 0, dry: 0, wins: 0, losses: 0, duels: [] }, sound: true, seen: Date.now(), climb: 1, road: { row: 0, lane: 1, lap: 0, shop: 1, free: 0 },
     };
     s.offers = [{ t: 'tri', l: 1 }, { t: 'tri', l: 1 }, { t: 'circ', l: 1 }];
     return s;
@@ -268,6 +268,8 @@ const Core = (() => {
     const fresh = newGame(), s = { ...fresh, ...old, v: 2, up: { ...fresh.up, ...old.up }, board: fresh.board };
     // Saves from before the perk road start it as far along as the perks they already have, in the middle lane.
     if (!old.road) s.road = { row: Math.min((old.perks || []).length, ROAD_LEN - 1), lane: 1, lap: 0 };
+    // Before perks had prices, each new boss beaten earned one. Picks earned but not yet taken stay free.
+    if (!s.road.shop) s.road = { ...s.road, shop: 1, free: Math.max(0, Math.floor((old.top || 0) / WAVES) - (old.perks || []).length) };
     // Boards used to start with three rows. Anyone from then keeps every row they had.
     s.grid = 2; if (!old.grid) s.up.rows = Math.min(UPGRADES.rows.max, s.up.rows + 1);
     const wide = old.v === 1 ? 5 : COLS;
@@ -283,8 +285,13 @@ const Core = (() => {
   /* ---------- perks ---------- */
   const has = (s, k) => s.perks.includes(k);
   const perkPool = s => Object.keys(PERKS).filter(k => !has(s, k));
-  // Worked out from progress, so bases that beat bosses before perks existed get their picks too.
-  const perksOwed = s => s.ch ? 0 : Math.min(perkPool(s).length, Math.max(0, Math.floor(s.top / WAVES) - s.perks.length));
+  // Perks are bought with shards and energy. The shard price climbs along the road and again each lap;
+  // the energy price follows the level of shapes on offer, so it stays fair at any stage.
+  // perksOwed counts free picks: ones a save had earned from bosses before perks had prices.
+  const perksOwed = s => s.ch ? 0 : Math.min(perkPool(s).length, (s.road && s.road.free) || 0);
+  const perkPrice = (s, q) => perksOwed(s) ? { shards: 0, energy: 0, free: true } : { shards: 3 + Math.round(1.6 * q.row) + 12 * ((s.road && s.road.lap) || 0), energy: Math.round(cost(offerLevel(s)) * (1 + q.row * 0.1)) };
+  const canBuy = (s, q) => { const p = perkPrice(s, q); return s.shards >= p.shards && s.energy >= p.energy; };
+  const perkReady = s => !s.ch && roadChoices(s).some(q => canBuy(s, q));
   // The stops you can choose next: {k, row, lane}. Rows you already own completely are skipped;
   // if every perk in reach is owned, anything left in that row is offered instead.
   function roadChoices(s) {
@@ -299,8 +306,11 @@ const Core = (() => {
   }
   const perkChoices = s => roadChoices(s).map(q => q.k);
   function takePerk(s, k) {
-    const q = perksOwed(s) && roadChoices(s).find(o => o.k === k); if (!q) return false;
-    s.perks.push(k); s.road = { row: (q.row + 1) % ROAD_LEN, lane: q.lane, lap: ((s.road && s.road.lap) || 0) + (q.row + 1 === ROAD_LEN ? 1 : 0) };
+    const q = !s.ch && roadChoices(s).find(o => o.k === k); if (!q || !canBuy(s, q)) return false;
+    const price = perkPrice(s, q); s.shards -= price.shards; s.energy -= price.energy;
+    // trail: the stops taken on this lap, so the map can draw your route
+    const old = s.road || {}, done = q.row + 1 === ROAD_LEN;
+    s.perks.push(k); s.road = { row: (q.row + 1) % ROAD_LEN, lane: q.lane, lap: (old.lap || 0) + (done ? 1 : 0), trail: done ? [] : [...(old.trail || []), [q.row, q.lane]], shop: 1, free: Math.max(0, (old.free || 0) - (price.free ? 1 : 0)) };
     if (k === 'thick') s.hp += 6;
     return true;
   }
@@ -852,7 +862,7 @@ const Core = (() => {
     return { energy, min: Math.floor(min) };
   }
 
-  return { VERSION, dayNumber, dailyOf, recordDaily, dailyDone, MODES, modeOf, MEDALS, medal, readyMedals, claimMedal, EVOLVE, STAGES, FORMS, form, stage, stagesAt, powersOf, mods, upgradeSave, canEvolve, evolve, FUSE, fused, fusionOf, fuse, growth, supports, score, packChallenge, readChallenge, COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, BOSSES, SHIELD, bossOf, introduces, UPGRADES, PERKS, LANES, ROAD_LEN, roadChoices, priceOf, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
+  return { VERSION, dayNumber, dailyOf, recordDaily, dailyDone, MODES, modeOf, MEDALS, medal, readyMedals, claimMedal, EVOLVE, STAGES, FORMS, form, stage, stagesAt, powersOf, mods, upgradeSave, canEvolve, evolve, FUSE, fused, fusionOf, fuse, growth, supports, score, packChallenge, readChallenge, COLS, MAX_ROWS, WAVES, TYPES, ENEMIES, BOSSES, SHIELD, bossOf, introduces, UPGRADES, PERKS, LANES, ROAD_LEN, roadChoices, perkPrice, canBuy, perkReady, priceOf, has, perksOwed, perkChoices, takePerk, refundOf, rateOf, mulberry, sectorOf, cost, rowsOf, maxHp, ampOf, earnOf, slowOf, newGame, unlocked, offerLevel, rerollCost,
     fillOffers, reroll, same, drop, sell, sellValue, neighbours, boost, damage, earnMult, buyUpgrade, wave, startBattle, step, collectAway, awayHours };
 })();
 if (typeof module !== 'undefined') module.exports = Core;

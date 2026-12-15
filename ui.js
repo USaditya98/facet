@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.5'; // set by tools/release.js, together with version.json
+const VERSION = '3.6'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -892,7 +892,7 @@ function refresh() {
   const at = s.w % Core.WAVES;
   $('pips').innerHTML = Array.from({ length: Core.WAVES }, (_, i) => `<i class="${i < at ? 'done' : i === at ? 'now' : ''}"></i>`).join('');
   $('pips').setAttribute('aria-label', `Wave ${at + 1} of ${Core.WAVES}`);
-  $('fightBtn').textContent = battle ? (speed === 1 ? 'Speed up' : 'Normal speed') : Core.perksOwed(s) ? 'Choose perk' : at === Core.WAVES - 1 ? 'Fight boss' : 'Fight';
+  $('fightBtn').textContent = battle ? (speed === 1 ? 'Speed up' : 'Normal speed') : Core.perksOwed(s) ? 'Choose free perk' : at === Core.WAVES - 1 ? 'Fight boss' : 'Fight';
   $('rerollBtn').disabled = !!battle || s.energy < Core.rerollCost(s);
   const price = Core.rerollCost(s);
   $('rerollCost').textContent = price ? fmt(price) : 'Free';
@@ -937,7 +937,7 @@ function bossDown(o) {
   const T = o.unlock && Core.TYPES[o.unlock];
   show(`<h2>Sector ${Core.sectorOf(o.from)} cleared</h2><p>+${fmt(o.earned)} energy${o.shards ? ` and +${o.shards} shards` : ''}. Your wall is fully repaired.</p>
     ${T ? `<div class="guide"><canvas data-shape="${o.unlock}"></canvas><div><b>New shape: ${T.name}.</b> ${T.text}</div></div>` : ''}
-    <div class="stack">${Core.perksOwed(s) ? '<button class="primary" data-do="choosePerk">Choose a perk</button>' : '<button class="primary" data-do="close">Continue</button><button data-do="upgrades">Spend shards</button>'}</div>`);
+    <div class="stack">${Core.perksOwed(s) ? '<button class="primary" data-do="choosePerk">Choose a free perk</button>' : `<button class="primary" data-do="close">Continue</button><button data-do="${Core.perkReady(s) ? 'choosePerk' : 'upgrades'}">${Core.perkReady(s) ? 'Buy a perk' : 'Spend shards'}</button>`}</div>`);
 }
 
 /* ---------- perks ---------- */
@@ -1032,50 +1032,142 @@ const glyph = k => `<svg class="glyph" viewBox="0 0 24 24" aria-hidden="true"><p
 // The same header for every sheet: title, a short line, an optional extra, and a close button.
 const bar = (title, line, extra = '') => `<div class="bar"><div><h2>${title}</h2>${line ? `<p>${line}</p>` : ''}</div>${extra || '<i></i>'}<button class="x" data-do="close" aria-label="Close">${glyph('close')}</button></div>`;
 /* ---------- the perk road ---------- */
-// Three lanes, one stop per boss. Stops in reach glow; tap any stop to read it, and take one that glows.
+// A map you climb: three winding lanes, one stop per boss. Your token sits where you are, stops in reach pulse,
+// and taking one sends the token along the road to it. Drawn as one SVG; numbers below are in its own units.
 const perkIcon = k => glyph(Core.PERKS[k].icon || k);
-let roadSel = null;
-function road() {
-  const N = Core.ROAD_LEN, owed = Core.perksOwed(s), at = s.road || { row: 0, lane: 1, lap: 0 }, open = owed ? Core.roadChoices(s) : [];
-  const isOpen = k => open.some(q => q.k === k), back = { row: (at.row + N - 1) % N, lane: at.lane }, last = Core.has(s, Core.LANES[back.lane].perks[back.row]) ? back : null; // saves from before the road may not own the stop behind them
-  if (!roadSel || !Core.PERKS[roadSel]) roadSel = open.length ? open[0].k : Core.LANES[at.lane].perks[at.row];
-  const X = l => 50 + l * 100, Y = r => r * 104 + 34;
-  let lines = '';
-  for (let r = 0; r < N - 1; r++) for (let l = 0; l < 3; l++) for (const m of [l - 1, l, l + 1]) if (m >= 0 && m < 3) lines += `<line x1="${X(l)}" y1="${Y(r)}" x2="${X(m)}" y2="${Y(r + 1)}"/>`;
-  if (owed && last) for (const q of open) if (q.row === at.row) lines += `<line class="go" x1="${X(last.lane)}" y1="${Y(last.row)}" x2="${X(q.lane)}" y2="${Y(q.row)}"/>`;
-  let nodes = '';
-  for (let r = 0; r < N; r++) for (let l = 0; l < 3; l++) {
-    const k = Core.LANES[l].perks[r], cls = [Core.has(s, k) ? 'own' : '', isOpen(k) ? 'open' : '', last && last.row === r && last.lane === l ? 'here' : '', k === roadSel ? 'sel' : ''].filter(Boolean).join(' ');
-    nodes += `<button class="node ${cls}" data-node="${k}" style="grid-row:${r + 1};grid-column:${l + 1}" aria-label="${Core.PERKS[k].name}${Core.has(s, k) ? ', yours' : isOpen(k) ? ', you can take this' : ''}"><i>${perkIcon(k)}</i><span>${Core.PERKS[k].name}</span></button>`;
+const RW = 360, ROWH = 122, RTOP = 96, RFOOT = 120, LANE_X = [72, 180, 288];
+const laneColour = l => MONO ? INK : ['#F0503C', '#E29400', '#14A06F'][l];
+let roadSel = null, roadBusy = false;
+const roadH = () => RTOP + (Core.ROAD_LEN - 1) * ROWH + RFOOT;
+const stopXY = (row, lane) => row < 0 ? { x: 180, y: roadH() - 34 } : { x: LANE_X[lane] + Math.sin(row * 0.85 + lane * 1.7) * 13, y: roadH() - RFOOT - row * ROWH };
+// a gentle S-bend between two points, leaving and arriving vertically
+const bend = (a, b) => `M${a.x.toFixed(1)} ${a.y.toFixed(1)}C${a.x.toFixed(1)} ${((a.y + b.y) / 2).toFixed(1)} ${b.x.toFixed(1)} ${((a.y + b.y) / 2).toFixed(1)} ${b.x.toFixed(1)} ${b.y.toFixed(1)}`;
+const stopOf = k => { for (let l = 0; l < 3; l++) { const r = Core.LANES[l].perks.indexOf(k); if (r >= 0) return { row: r, lane: l }; } return null; };
+function roadState() {
+  const N = Core.ROAD_LEN, at = s.road || { row: 0, lane: 1, lap: 0 }, owed = Core.perksOwed(s), open = s.ch ? [] : Core.roadChoices(s);
+  const trail = (at.trail || []).filter(([r, l]) => Core.has(s, Core.LANES[l].perks[r]));
+  const last = trail[trail.length - 1], here = last ? { row: last[0], lane: last[1] } : { row: -1, lane: at.lane };
+  return { N, at, owed, open, trail, here };
+}
+const wrapName = t => { const w = t.split(' '), out = ['']; for (const x of w) { const cur = out[out.length - 1]; if (cur && (cur + ' ' + x).length > 13) out.push(x); else out[out.length - 1] = cur ? cur + ' ' + x : x; } return out.slice(0, 2); };
+// "◆ 12  ⚡ 1.4K" drawn in SVG with the game's own gem and bolt pictures. Widths are estimated from the digits.
+function priceTag(p, x, y, short) {
+  if (p.free) return `<text class="price free" x="${x.toFixed(1)}" y="${y.toFixed(1)}">Free</text>`;
+  const a = String(p.shards), b = fmt(p.energy), wd = t => t.length * 6.3, total = 11 + 2 + wd(a) + 9 + 11 + 2 + wd(b);
+  let at = x - total / 2;
+  const pic = (k, px) => `<g class="pic" transform="translate(${px.toFixed(1)} ${(y - 9).toFixed(1)}) scale(.46)"><path d="${GLYPH[k]}"/></g>`;
+  const gem = pic('gem', at); at += 13; const t1 = `<text class="num" x="${at.toFixed(1)}" y="${y.toFixed(1)}">${a}</text>`; at += wd(a) + 9;
+  const bolt = pic('bounty', at); at += 13; const t2 = `<text class="num" x="${at.toFixed(1)}" y="${y.toFixed(1)}">${b}</text>`;
+  return `<g class="price${short ? ' short' : ''}">${gem}${t1}${bolt}${t2}</g>`;
+}
+function roadSvg(st, intro) {
+  const { N, open, trail, here } = st, H = roadH(), isOpen = k => open.some(q => q.k === k);
+  let roads = '', links = '', path = '', go = '', stops = '';
+  for (let l = 0; l < 3; l++) {
+    roads += `<path class="lane" style="--c:${laneColour(l)}" d="${bend(stopXY(-1, 1), stopXY(0, l))}"/>`;
+    for (let r = 0; r < N - 1; r++) roads += `<path class="lane" style="--c:${laneColour(l)}" d="${bend(stopXY(r, l), stopXY(r + 1, l))}"/>`;
+    for (let r = 0; r < N - 1; r++) for (const m of [l - 1, l + 1]) if (m >= 0 && m < 3) links += `<path class="link" d="${bend(stopXY(r, l), stopXY(r + 1, m))}"/>`;
   }
-  show(`${bar('Perk road', `${s.perks.length} of ${Object.keys(Core.PERKS).length} perks${at.lap ? ` · Lap ${at.lap + 1}` : ''}`)}
-    <div class="lanes">${Core.LANES.map(L => `<b>${L.name}</b>`).join('')}</div>
-    <div class="road" style="grid-template-rows:repeat(${N},104px)"><svg viewBox="0 0 300 ${N * 104}" preserveAspectRatio="none" aria-hidden="true">${lines}</svg>${nodes}</div>
-    <div class="roadinfo" id="roadInfo"></div>`, 'sheet');
-  roadInfo();
-  const go = $('card').querySelector('.node.open') || $('card').querySelector('.node.here');
-  if (go) $('card').scrollTop = Math.max(0, go.offsetTop - 140);
+  // your route this lap
+  let prev = stopXY(-1, trail.length ? 1 : here.lane);
+  for (const [r, l] of trail) { const p = stopXY(r, l); path += `<path class="trail" d="${bend(prev, p)}"/>`; prev = p; }
+  // where you can go next
+  const from = stopXY(here.row, here.lane);
+  for (const q of open) go += `<path class="go" id="go-${q.k}" style="--c:${laneColour(q.lane)}" d="${bend(from, stopXY(q.row, q.lane))}"/>`;
+  for (let r = 0; r < N; r++) for (let l = 0; l < 3; l++) {
+    const k = Core.LANES[l].perks[r], p = stopXY(r, l), own = Core.has(s, k), can = isOpen(k), me = here.row === r && here.lane === l;
+    const far = Math.abs(r - Math.max(0, here.row)), delay = intro && !calm && far < 7 ? 0.25 + far * 0.07 + l * 0.03 : 0;
+    const lines = wrapName(Core.PERKS[k].name), ty = p.y + 44, buy = can && Core.canBuy(s, open.find(q => q.k === k));
+    stops += `<g class="stop${own ? ' own' : ''}${can ? ' open' : ''}${buy ? ' buy' : ''}${me ? ' me' : ''}${k === roadSel ? ' sel' : ''}${delay ? ' intro' : ''}" data-stop="${k}" role="button" tabindex="0" aria-label="${Core.PERKS[k].name}${own ? ', yours' : can ? ', in reach' : ''}" style="--c:${laneColour(l)};animation-delay:${delay}s">
+      ${can ? `<circle class="halo" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="26"/>` : ''}
+      <circle class="ring" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="31"/>
+      <circle class="disc" cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="25"/>
+      <g class="ic" transform="translate(${(p.x - 11).toFixed(1)} ${(p.y - 11).toFixed(1)}) scale(.92)">${perkIcon(k).replace(/^<svg[^>]*>|<\/svg>$/g, '')}</g>
+      ${own ? `<circle class="tick" cx="${(p.x + 18).toFixed(1)}" cy="${(p.y - 18).toFixed(1)}" r="8"/><path class="tickmark" d="M${(p.x + 14.5).toFixed(1)} ${(p.y - 18).toFixed(1)}l2.4 2.4 4.4-4.6"/>` : ''}
+      <text x="${p.x.toFixed(1)}" y="${ty.toFixed(1)}">${lines.map((t, i) => `<tspan x="${p.x.toFixed(1)}" dy="${i ? 13.5 : 0}">${t}</tspan>`).join('')}</text>
+      ${own ? '' : priceTag(Core.perkPrice(s, { row: r }), p.x, ty + lines.length * 13.5 + 3, can && !buy)}
+    </g>`;
+  }
+  const start = stopXY(-1, 1), top = stopXY(N - 1, 1);
+  const token = `<g class="token" id="token" transform="translate(${from.x.toFixed(1)} ${from.y.toFixed(1)})"><circle r="34" class="tokring"/><g class="tokpill" transform="translate(0 -44)"><rect x="-19" y="-11" width="38" height="20" rx="10"/><text y="3.5">You</text></g></g>`;
+  return `<svg class="map" viewBox="0 0 ${RW} ${H}" style="aspect-ratio:${RW}/${H}">
+    <g class="roads${intro && !calm ? ' draw' : ''}">${roads}${links}</g>
+    <g class="flag" transform="translate(180 ${(top.y - 70).toFixed(1)})"><text y="0">${st.at.lap ? `Lap ${st.at.lap + 1}` : 'Lap 1'} ends here</text><text class="sub" y="16">then the road begins again</text></g>
+    <g class="start" transform="translate(${start.x} ${start.y})"><circle r="16"/><path d="M-5 7V-8h10l-3 4 3 4H-5"/><text y="34">Start</text></g>
+    ${path}${go}${stops}${token}
+  </svg>`;
 }
-function roadInfo() {
-  const k = roadSel, P = Core.PERKS[k], owed = Core.perksOwed(s), open = owed && Core.roadChoices(s).some(q => q.k === k);
-  const lane = Core.LANES.find(L => L.perks.includes(k));
-  const note = Core.has(s, k) ? 'You have this perk.' : open ? 'In reach. Taking it moves you to this stop.' : owed ? 'Out of reach from where you stand. Stops in reach glow.' : `Beat the next new boss to move along the road.`;
-  $('roadInfo').innerHTML = `<div class="pick">${perkIcon(k)}<div><b>${P.name}</b><small>${lane.name} lane · stop ${lane.perks.indexOf(k) + 1}</small></div></div><p>${P.text}</p><p class="hint">${note}</p>
-    ${open ? `<button class="primary" data-take="${k}">Take ${P.name}</button>` : owed ? '' : '<button data-do="close">Back to the game</button>'}`;
-  for (const n of $('card').querySelectorAll('.node')) n.classList.toggle('sel', n.dataset.node === k);
+function road(intro = true) {
+  const st = roadState();
+  if (!roadSel || !Core.PERKS[roadSel]) roadSel = st.open.length ? st.open[0].k : (Core.LANES[st.at.lane].perks[st.at.row]);
+  const lap = st.at.lap ? ` · lap ${st.at.lap + 1}` : '';
+  show(`${bar('Perk road', `${s.perks.length} of ${Object.keys(Core.PERKS).length} perks${lap}`)}
+    <div class="legend">${Core.LANES.map((L, l) => `<span style="--c:${laneColour(l)}"><i></i>${L.name}</span>`).join('')}</div>
+    <div class="mapwrap">${roadSvg(st, intro)}</div>
+    <div class="roadinfo" id="roadInfo"></div>`, 'sheet road-sheet');
+  roadInfo(false);
+  const map = $('card').querySelector('.map');
+  if (intro && !calm) for (const p of map.querySelectorAll('.roads path')) { const n = p.getTotalLength(); p.style.strokeDasharray = n; p.style.strokeDashoffset = n; }
+  // glide to where you stand
+  const card = $('card'), me = map.querySelector('.stop.open') || map.querySelector('.stop.me') || map.querySelector('.start');
+  const aim = () => { const r = me.getBoundingClientRect(), c = card.getBoundingClientRect(); return card.scrollTop + r.top - c.top - c.height * 0.42; };
+  if (intro) {
+    card.scrollTop = Math.max(0, aim() + (calm ? 0 : 160));
+    requestAnimationFrame(() => {
+      if (!calm) for (const p of map.querySelectorAll('.roads path')) p.style.strokeDashoffset = 0;
+      card.scrollTo({ top: Math.max(0, aim()), behavior: calm ? 'auto' : 'smooth' });
+    });
+  }
 }
-const choosePerk = () => { roadSel = null; road(); };
+function roadInfo(swap = true) {
+  const k = roadSel, P = Core.PERKS[k], st = roadState(), open = st.open.some(q => q.k === k), at = stopOf(k), L = Core.LANES[at.lane];
+  const q = open && st.open.find(o => o.k === k), price = Core.perkPrice(s, { row: at.row }), afford = q && Core.canBuy(s, q);
+  const tag = Core.has(s, k) ? ['own', 'Yours'] : open ? ['open', 'In reach'] : ['far', at.row < st.at.row ? 'Next lap' : 'Ahead'];
+  const lack = !open || afford ? '' : [price.shards > s.shards ? `${fmt(price.shards - s.shards)} more shards` : '', price.energy > s.energy ? `${fmt(price.energy - s.energy)} more energy` : ''].filter(Boolean).join(' and ');
+  const note = Core.has(s, k) ? '' : open ? (lack ? `You need ${lack}.` : '') : 'Out of reach for now. You can buy only the next stop on your lane or the lanes beside it.';
+  const cost = price.free ? 'Free' : `${glyph('gem')}${fmt(price.shards)} ${glyph('bounty')}${fmt(price.energy)}`;
+  const box = $('roadInfo'); if (!box) return;
+  box.innerHTML = `<div class="pick${swap && !calm ? ' swap' : ''}" style="--c:${laneColour(at.lane)}"><span class="badge">${perkIcon(k)}</span><div><b>${P.name}</b><small>${L.name} lane · stop ${at.row + 1}<em class="${tag[0]}">${tag[1]}</em></small></div></div>
+    <p class="${swap && !calm ? 'swap' : ''}">${P.text}${note ? ` <span>${note}</span>` : ''}</p>
+    ${open ? `<button class="primary buyp" data-take="${k}" ${afford ? '' : 'disabled'}>${price.free ? `Take ${P.name} free` : `Buy <span>${cost}</span>`}</button>` : '<button data-do="close">Back to the game</button>'}`;
+  for (const n of $('card').querySelectorAll('.stop')) n.classList.toggle('sel', n.dataset.stop === k);
+}
+const choosePerk = () => { roadSel = null; road(true); };
 const perkList = choosePerk;
+// Taking a stop: the token rides the dotted line to it, the stop bursts into its lane colour, then the map moves on.
 function takeRoad(k) {
-  if (!Core.takePerk(s, k)) return;
-  store(); refresh(); roadSel = null;
-  [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.26, 'triangle', 0.12, f, i * 0.07)); buzz([15, 30, 25]);
-  if (Core.perksOwed(s)) return road();
-  close();
-  say(Core.PERKS[k].name, 'Perk active', FILL.hex, 1.5);
-  for (let i = 0; i < 3; i++) later(i * 0.12, () => shards(90 + i * 110, L.top + L.fh * 0.4, 18, 1.3, KINDS.map(k => FILL[k])));
-  if (!calm) for (let i = 0; i < Core.rowsOf(s) * COLS; i++) if (s.board[i]) later((i % COLS) * 0.05, () => { vis[i].vy -= 260; vis[i].f = 0.6; });
+  if (roadBusy) return;
+  const line = document.getElementById('go-' + k), token = document.getElementById('token');
+  const finish = () => {
+    if (!Core.takePerk(s, k)) { roadBusy = false; return road(false); }
+    store(); refresh(); roadSel = null;
+    [523, 659, 784, 1046].forEach((f, i) => tone(f, 0.26, 'triangle', 0.12, f, i * 0.07)); buzz([15, 30, 25]);
+    const node = $('card').querySelector(`.stop[data-stop="${k}"]`); if (node) node.classList.add('claim');
+    setTimeout(() => { // plain timers: the map runs on its own clock, not the game's
+      roadBusy = false;
+      if (!$('card').querySelector('.map')) return;
+      road(false); toast(`${Core.PERKS[k].name} is now active`);
+      if (!calm) for (let i = 0; i < Core.rowsOf(s) * COLS; i++) if (s.board[i]) later((i % COLS) * 0.05, () => { vis[i].vy -= 260; vis[i].f = 0.6; });
+    }, calm ? 0 : 450);
+  };
+  roadBusy = true;
+  for (const b of $('card').querySelectorAll('[data-take]')) b.disabled = true;
+  if (calm || !line || !token) return finish();
+  tone(392, 0.12, 'triangle', 0.06, 523);
+  let done = false;
+  const n = line.getTotalLength(), t0 = performance.now(), dur = 520 + Math.min(500, n * 1.4);
+  const ride = now => {
+    const u = clamp((now - t0) / dur, 0, 1), e = u < 0.5 ? 2 * u * u : 1 - (-2 * u + 2) ** 2 / 2, p = line.getPointAtLength(n * e);
+    token.setAttribute('transform', `translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})`);
+    if (done) return;
+    if (u < 1) requestAnimationFrame(ride); else { done = true; finish(); }
+  };
+  requestAnimationFrame(ride);
+  setTimeout(() => { if (roadBusy && !done) { done = true; finish(); } }, dur + 400); // frames can pause in a hidden tab
 }
+// stops are SVG groups, so they get their own click and keyboard handling
+$('card').addEventListener('click', e => { const g = e.target.closest && e.target.closest('[data-stop]'); if (!g || roadBusy) return; roadSel = g.dataset.stop; roadInfo(); tone(660, 0.05, 'triangle', 0.05); });
+$('card').addEventListener('keydown', e => { const g = e.target.closest && e.target.closest('[data-stop]'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); roadSel = g.dataset.stop; roadInfo(); } });
 
 /* ---------- achievements ---------- */
 let medalOrder = [], told = null;
@@ -1395,7 +1487,7 @@ function menu() {
   if (s.ch) return show(`${bar('Challenge', `You: ${tally(s.ch.waves * 100)}${s.ch.target ? `. Friend: ${tally(s.ch.target)}` : ''}`)}
     <div class="ups">${row('update', 'Start again', `data-duel="${duel.code}"`)}${sound}${row('home', 'Back to my game', 'data-do="leaveDuel"')}</div>`, 'sheet');
   show(`${bar('Facet', `Furthest: ${place(s.top)}`)}<div class="ups">
-    ${s.top < 3 ? '' : row('tactics', 'Tactics', 'data-do="tactics"', 'Shapes on a chessboard')}${s.top < 8 ? '' : row('daily', 'Daily puzzle', 'data-do="dailyIntro"', dailyOpen() ? '<mark>New</mark>' : s.daily && s.daily.day >= today() - 1 && s.daily.streak > 1 ? `${s.daily.streak}-day streak` : 'Done today')}${s.top < 8 || Portal.cg ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Perk road', 'data-do="perkList"', Core.perksOwed(s) ? '<mark>Choose</mark>' : `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${row('help', 'How to play', 'data-do="howTo"')}${sound}
+    ${s.top < 3 ? '' : row('tactics', 'Tactics', 'data-do="tactics"', 'Shapes on a chessboard')}${s.top < 8 ? '' : row('daily', 'Daily puzzle', 'data-do="dailyIntro"', dailyOpen() ? '<mark>New</mark>' : s.daily && s.daily.day >= today() - 1 && s.daily.streak > 1 ? `${s.daily.streak}-day streak` : 'Done today')}${s.top < 8 || Portal.cg ? '' : row('send', 'Challenge a friend', 'data-do="challengeIntro"')}${s.top < 3 ? '' : row('trophy', 'Achievements', 'data-do="achievements"', Core.readyMedals(s).length ? `<mark>${Core.readyMedals(s).length} to claim</mark>` : `${medalTotal()} of ${Object.keys(Core.MEDALS).length * 3}`)}${s.top < 3 ? '' : row('chart', 'Your stats', 'data-do="statsPage"')}${s.top < 8 ? '' : row('perks', 'Perk road', 'data-do="perkList"', Core.perksOwed(s) ? '<mark>Free pick</mark>' : Core.perkReady(s) ? '<mark>Ready</mark>' : `${s.perks.length} of ${Object.keys(Core.PERKS).length}`)}${medalTotal() < 1 ? '' : row('palette', 'Themes', 'data-do="themes"', (THEMES[s.theme] || THEMES.day).name)}${row('book', 'Shapes and enemies', 'data-do="guide"')}${row('help', 'How to play', 'data-do="howTo"')}${sound}
     ${canInstall() ? row('install', 'Install app', 'data-do="install"') : ''}${!Portal.cg && newer ? row('update', 'Update now', 'data-do="update"', 'New version') : ''}</div>
     <p class="hint">${Portal.cg ? "Saved after every wave." : "Saved on this device after every wave."}</p>`, 'sheet');
 }
@@ -1424,7 +1516,7 @@ function howTo() {
     ${step('<canvas data-piece="circ,2"></canvas>', 'Merge twins', 'Drop a shape on its twin, the same shape at the same level, to make one stronger shape.')}
     ${step('<canvas data-foe="basic"></canvas>', 'Hold the wall', 'Press Fight. Enemies walk down the columns, and each one that reaches your wall damages it. Stop them all to clear the wave.')}
     ${step('<canvas data-evo="tria"></canvas>', 'Evolve', `Every ${Core.EVOLVE} levels a shape evolves and you choose its new power.`)}
-    ${step(`<canvas data-foe="${Object.keys(Core.BOSSES)[0]}"></canvas>`, 'Beat the boss', `Clear ${Core.WAVES} waves to finish a sector. A boss guards the last one. Energy buys shapes; shards buy upgrades that last.`)}
+    ${step(`<canvas data-foe="${Object.keys(Core.BOSSES)[0]}"></canvas>`, 'Beat the boss', `Clear ${Core.WAVES} waves to finish a sector. A boss guards the last one. Energy buys shapes. Shards buy upgrades, and together with energy they buy perks on the perk road.`)}
   </div><div class="stack"><button class="primary" data-do="close">Got it</button></div>`, 'sheet');
 }
 function guide() {
@@ -1449,8 +1541,7 @@ $('modal').addEventListener('click', e => {
   if (e.target === $('modal')) return s.ch && !battle && s.hp <= 0 ? undefined : close(); // a finished challenge needs a choice
   const b = e.target.closest('button'); if (!b) return;
   wake();
-  if (b.dataset.node) { roadSel = b.dataset.node; roadInfo(); }
-  else if (b.dataset.take) takeRoad(b.dataset.take);
+  if (b.dataset.take) takeRoad(b.dataset.take);
   else if (b.dataset.form) takeForm(b);
   else if (b.dataset.medal) claim(b.dataset.medal);
   else if (b.dataset.theme) pickTheme(b.dataset.theme);

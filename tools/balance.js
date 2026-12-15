@@ -10,8 +10,8 @@ function measure(players, seed0) {
     const rand = C.mulberry(seed0 + k), s = C.newGame(); s.seed = seed0 + k; let n = 0;
     while (s.top < GOAL && n++ < 500) {
       for (const m of C.readyMedals(s)) while (C.claimMedal(s, m));
+      /* buy perks when affordable */ while (C.perkReady(s) || C.perksOwed(s)) { const q = C.roadChoices(s).filter(o => C.canBuy(s, o)); if (!q.length || !C.takePerk(s, q[Math.floor(rand() * q.length)].k)) break; }
       for (const u of ['rows', 'cards', 'power', 'bounty', 'crit', 'core']) while (C.buyUpgrade(s, u, rand));
-      while (C.perksOwed(s)) { const q = C.perkChoices(s); C.takePerk(s, q[Math.floor(rand() * q.length)]); }
       S.shop(s, rand, true); s.board.forEach((p, i) => { while (C.canEvolve(p)) C.evolve(s, i, 'abc'[Math.floor(rand() * 3)]); }); S.fuseSome(s, rand); if (rand() < 0.5) S.arrange(s); // an ordinary player plans about half the time
       const w = s.w, first = w === s.top, b = C.startBattle(s, rand); while (!b.over) { C.step(s, b, 1 / 30); b.ev.length = 0; if (b.t > 300) throw Error('endless at ' + w); }
       if (first) { tries[w]++; if (b.over.win) wins[w]++; }
