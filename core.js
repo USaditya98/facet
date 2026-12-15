@@ -1,7 +1,7 @@
 'use strict';
 /* Game rules only: no drawing, no DOM. Shared by the app and tools/simulate.js. */
 const Core = (() => {
-  const VERSION = '3.1'; // set by tools/release.js; must match ui.js
+  const VERSION = '3.2'; // set by tools/release.js; must match ui.js
   const COLS = 6, MAX_ROWS = 5, WAVES = 8, MAX_LEVEL = 50, EVOLVE = 10, STAGES = 4;
 
   const TYPES = {

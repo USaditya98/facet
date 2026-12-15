@@ -24,14 +24,14 @@ const TX = (() => {
   function open(next, gameIn) {
     g = next; game = gameIn; sel = -1; mineMode = false; busy = false; anim = null; parts = []; flashes = []; sent = false;
     cover = game.mode === 'local' && g.ply > 0; seat = g.turn;
-    el('tx').hidden = false; document.body.classList.add('tx-on'); close();
+    el('tx').hidden = false; document.body.classList.add('tx-on'); close(); Snd.mode('tactics');
     steps = game.mode === 'tutor' ? game.steps : null; k = 0;
     el('txTitle').textContent = game.mode === 'tutor' ? 'Learn to play' : game.mode === 'ai' ? `Tactics · ${LEVEL[game.level]}` : game.mode === 'local' ? 'Tactics · Two players' : 'Tactics · Friend';
     resize(); save(); status(); if (!raf) raf = requestAnimationFrame(frame);
     if (!g.over && !human() && game.mode === 'ai') later(0.5);
     if (g.over) setTimeout(over, 300);
   }
-  function leave() { el('tx').hidden = true; document.body.classList.remove('tx-on'); g = null; cancelAnimationFrame(raf); raf = 0; close(); refresh(); }
+  function leave() { Snd.mode('calm'); el('tx').hidden = true; document.body.classList.remove('tx-on'); g = null; cancelAnimationFrame(raf); raf = 0; close(); refresh(); }
   function resize() {
     const r = el('tx').getBoundingClientRect(), wide = r.width / r.height > 1.1, k = wide ? Math.max(1, r.height / 520) : 1;
     el('tx').classList.toggle('txwide', wide); el('tx').style.setProperty('--k', k);

@@ -1,5 +1,5 @@
 'use strict';
-const VERSION = '3.1'; // set by tools/release.js, together with version.json
+const VERSION = '3.2'; // set by tools/release.js, together with version.json
 // A slow connection can mix files from two versions. Restart rather than risk the save.
 if (Core.VERSION !== VERSION) {
   if (!sessionStorage.getItem('mixed')) { sessionStorage.setItem('mixed', '1'); setTimeout(() => location.reload(), 400); }
@@ -87,18 +87,12 @@ function fmt(n) {
 }
 
 /* ---------- sound ---------- */
-let ac, lastShot = 0;
-function wake() {
-  if (!s.sound) return;
-  try { ac = ac || new (window.AudioContext || window.webkitAudioContext)(); if (ac.state === 'suspended') ac.resume(); } catch { /* no audio */ }
-}
-function tone(f, dur, type = 'sine', vol = 0.12, to = f, delay = 0) {
-  if (!s.sound || Portal.muted || !ac || ac.state !== 'running') return;
-  const t = ac.currentTime + delay, o = ac.createOscillator(), g = ac.createGain();
-  o.type = type; o.frequency.setValueAtTime(f, t); o.frequency.exponentialRampToValueAtTime(to, t + dur);
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g).connect(ac.destination); o.start(t); o.stop(t + dur);
-}
+// The sounds and music themselves are in audio.js. Browsers only allow sound after a tap, so every tap calls wake().
+let lastShot = 0;
+const musicOn = () => s.music ?? !!s.sound; // players who had turned sound off before music existed get no music either
+function wake() { Snd.set(!!s.sound, musicOn()); if (s.sound || musicOn()) Snd.init(); }
+const tone = (...a) => { if (s.sound) Snd.tone(...a); };
+const sfx = (k, ...a) => { if (s.sound) Snd.FX[k](...a); };
 const buzz = p => { if (s.sound && navigator.vibrate) navigator.vibrate(p); };
 
 /* ---------- state ---------- */
@@ -579,7 +573,7 @@ function events() {
         if (v.f === 'b') for (const q of [col - 1, col + 1]) if (q >= 0 && q < COLS) beams.push({ x: laneX(q), y: L.wall, t: 0.8, w: 0.5 });
       }
       if (v.t === 'tri' && v.f === 'a') { const a = cellAt(v.i); beams.push({ x: a.x, y: a.y - L.s * 0.3, top: y, t: 0.9, w: 0.5, c: FILL.tri }); kicked(v.i, 5); }
-      if (real - lastShot > 0.07) { lastShot = real; if (v.t === 'tri') tone(520, 0.05, 'triangle', 0.035, 380); else if (v.t === 'circ') tone(170, 0.12, 'sine', 0.07, 90); else tone(880, 0.09, 'sine', 0.025, 1200); }
+      if (real - lastShot > 0.07) { lastShot = real; sfx('shot', v.t); }
     } else if (v.k === 'blast') { const bx = laneX(v.x); rings.push({ x: bx, y: foeY(v.p), r: L.pw * (v.f === 'a' ? 2.2 : v.f === 'blizzard' ? 1.5 : 1.1), t: 1, c: v.f === 'blizzard' ? FILL.dia : v.f === 'rocket' ? FILL.tri : FILL.circ, w: v.f === 'rocket' ? 11 : 8 }); burst(bx, foeY(v.p), FILL.circ, 5);
       if (v.f === 'blizzard') shards(bx, foeY(v.p), 7, 1, ['#BFD8FF', '#fff', FILL.dia]); if (v.f === 'rocket') shards(bx, foeY(v.p), 6, 1, [FILL.tri, FILL.circ]); }
     else if (v.k === 'hit') { if (!v.burn) v.e.sq = 1; if (v.crit) labels.push({ x, y: y - 14, s: 'x3', t: 0.8, c: FILL.tri, z: 20 }); }
@@ -638,13 +632,13 @@ function events() {
       rings.push({ x, y, r: boss ? 170 : 24, t: 1, c: INK, w: boss ? 12 : 4 });
       if (v.gain) fly(x, y, boss ? 14 : v.e.k === 'tank' ? 3 : 1);
       for (let i = 0; i < Core.rowsOf(s) * COLS; i++) if (s.board[i] && s.board[i].t === 'sq') kicked(i, 2.5);
-      if (boss) { shake = 13; slow = 1; tone(120, 0.6, 'sawtooth', 0.12, 45); buzz([30, 40, 60]); }
-      else { const f = 262 * 2 ** (CHIME[Math.min(streak - 1, CHIME.length - 1)] / 12); tone(f, 0.1, 'triangle', 0.06, f * 1.02); }
+      if (boss) { shake = 13; slow = 1; sfx('bossDown'); buzz([30, 40, 60]); }
+      else { const f = 262 * 2 ** (CHIME[Math.min(streak - 1, CHIME.length - 1)] / 12); sfx('pop', f); }
     } else if (v.k === 'spike') {
       const sx = laneX(v.col); for (let i = 0; i < 5; i++) shards(sx, L.wall - i * L.fh / 6, 3, 0.9, [FILL.tri]); tone(700, 0.12, 'sawtooth', 0.05, 250);
     } else if (v.k === 'leak') {
       shake = Math.max(shake, 9); wall.hit = 1; burst(x, L.wall, FILL.tri, 16, 1.2); rings.push({ x, y: L.wall, r: 60, t: 1, c: FILL.tri, w: 7 });
-      labels.push({ x, y: L.wall - 20, s: v.e.k === 'boss' ? 'Breach!' : `-${v.e.leak}`, t: 1, c: '#E0482F', z: 22 }); tone(140, 0.25, 'sawtooth', 0.1, 70); buzz(40);
+      labels.push({ x, y: L.wall - 20, s: v.e.k === 'boss' ? 'Breach!' : `-${v.e.leak}`, t: 1, c: '#E0482F', z: 22 }); sfx('leak'); buzz(40);
       for (let c = 0; c < COLS; c++) vis[c].vy += 130 / (1 + Math.abs(c - v.e.x));
     }
   }
@@ -726,11 +720,11 @@ function finale() {
     say(o.boss ? 'Boss down' : 'Wave cleared', s.ch ? `${tally(s.ch.waves * 100)} held${ahead ? ". You're ahead!" : ''}` : `+${fmt(o.earned)} energy${o.shards ? `  +${o.shards} shard${o.shards > 1 ? 's' : ''}` : ''}`, o.boss ? FILL.hex : '#0E7E57', o.boss ? 1.7 : 1.25);
     const shown = banner;
     if (!s.ch) saved.then(ok => { if (ok) shown.sub += '  ·  Saved'; else toast("Couldn't save. This browser is blocking storage."); });
-    (o.boss ? [392, 494, 587, 784, 988] : [392, 494, 587]).forEach((f, i) => tone(f, 0.28, 'triangle', 0.12, f, i * 0.09));
+    Snd.mode('off'); sfx('clear', o.boss);
     if (o.shards) later(0.35, () => fly(W / 2, L.top + L.fh * 0.42, Math.min(o.shards, 12), true));
     if (o.boss) for (let i = 0; i < 4; i++) later(0.15 + i * 0.2, () => shards(60 + i * 93, L.top + 80 + (i % 2) * 60, 22, 1.4, KINDS.map(k => FILL[k])));
   } else {
-    shake = 16; say('The wall fell', '', '#B3261E', 1.1); tone(220, 0.6, 'sawtooth', 0.1, 60); buzz([50, 50, 90]);
+    shake = 16; say('The wall fell', '', '#B3261E', 1.1); Snd.mode('off'); sfx('lose'); buzz([50, 50, 90]);
     for (let c = 0; c < COLS; c++) shards(laneX(c), L.wall, 8, 1, [INK, LINE]);
     for (let i = 0; i < Core.rowsOf(s) * COLS; i++) { vis[i].vy += 160 + Math.random() * 160; vis[i].vx += (Math.random() - 0.5) * 260; }
   }
@@ -745,8 +739,8 @@ function tryDrop(src, cell, from, plain) {
   if (!from) from = src.cell !== undefined ? { x: vis[src.cell].x, y: vis[src.cell].y } : { x: cardX(src.offer) + cardW() / 2, y: cardY(src.offer) };
   const r = Core.drop(s, src, cell), v = vis[cell];
   picked = null;
-  if (r === 'poor') { toast('Not enough energy yet'); tone(180, 0.12, 'triangle', 0.08, 140); }
-  else if (r === 'full') { toast('That spot is taken. Only a matching shape and level can merge there.'); kicked(cell, 5); tone(180, 0.12, 'triangle', 0.08, 140); }
+  if (r === 'poor') { toast('Not enough energy yet'); sfx('deny'); }
+  else if (r === 'full') { toast('That spot is taken. Only a matching shape and level can merge there.'); kicked(cell, 5); sfx('deny'); }
   if (src.cell !== undefined && r !== 'merge' && r !== 'place' && r !== 'swap') Object.assign(vis[src.cell], from);
   if (r === 'merge') {
     const { x, y } = cellAt(cell), l = s.board[cell].l, far = Math.hypot(from.x - x, from.y - y);
@@ -762,11 +756,11 @@ function tryDrop(src, cell, from, plain) {
       for (const j of Core.neighbours(cell)) { const a = cellAt(j), d = calm ? 0 : 150; vis[j].vx += Math.sign(a.x - x) * d; vis[j].vy += Math.sign(a.y - y) * d; }
       if (l > best && l > 2) {
         labels.push({ x: clamp(x, 95, W - 95), y: y - L.s * 0.75, s: `New best: level ${l}`, t: 1.5, c: INK, z: 20 });
-        shards(x, y, 24, 1.3, KINDS.map(k => FILL[k])); shake = 4; tone(f * 2, 0.4, 'triangle', 0.08, f * 2, 0.16);
+        shards(x, y, 24, 1.3, KINDS.map(k => FILL[k])); shake = 4;
       } else if (chain > 1) labels.push({ x, y: y - L.s * 0.7, s: `Chain x${chain}`, t: 1.1, c: FILL[was.t], z: 19 });
       if (Core.refundOf(s, cell, was.l)) fly(x, y, 4);
       if (l % Core.EVOLVE === 0) later(0.6, () => { if (!battle && !drag && $('modal').hidden && Core.canEvolve(s.board[cell])) askForm(cell); });
-      tone(f, 0.16, 'triangle', 0.14); tone(f * 1.5, 0.26, 'triangle', 0.1, undefined, 0.06); buzz([10, 20, 14]);
+      sfx('merge', f, l > best && l > 2); buzz([10, 20, 14]);
     });
     store();
   } else if (r) {
@@ -774,7 +768,7 @@ function tryDrop(src, cell, from, plain) {
       const old = { x: v.x, y: v.y };
       vis[cell] = { ...rest(), ...from, s: 1.15 };
       if (src.cell !== undefined) vis[src.cell] = r === 'swap' ? { ...rest(), ...old, s: 1 } : rest();
-      later(0.09, () => { vis[cell].vq += calm ? 0 : 5; }); tone(240, 0.07, 'triangle', 0.1, 300); buzz(8); store();
+      later(0.09, () => { vis[cell].vq += calm ? 0 : 5; }); sfx('place'); buzz(8); store();
     }
   }
   refresh();
@@ -888,10 +882,10 @@ function fight() {
   store(); picked = drag = null; battle = Core.startBattle(s, s.ch ? Core.mulberry(s.w * 31 + 7) : Math.random); streak = 0;
   say(s.w % Core.WAVES === Core.WAVES - 1 ? Core.BOSSES[Core.bossOf(s.w)].name : `Wave ${s.w % Core.WAVES + 1}`, '', INK, 0.85);
   if (battle.warm > 1) later(0.5, () => labels.push({ x: W / 2, y: L.by - 34, s: `Warm-up +${Math.round((battle ? battle.warm - 1 : 0) * 100)}%`, t: 1.4, c: INK, z: 18 }));
-  tone(260, 0.15, 'triangle', 0.12, 390); refresh();
+  const big = s.w % Core.WAVES === Core.WAVES - 1; sfx('start', big); Snd.mode(big ? 'boss' : 'battle'); refresh();
 }
 function endBattle() {
-  const o = battle.over; battle = null;
+  const o = battle.over; battle = null; Snd.mode('calm');
   if (s.ch) { refresh(); if (!o.win) duelOver(); else if (waiting !== null) openLink(); return; }
   Core.reroll(s, Math.random, true); cards.fresh = true;
   if (o.unlock) s.offers[0].t = o.unlock;
@@ -925,6 +919,8 @@ const GLYPH = {
   gem: 'M6.5 4h11L21.5 9.5 12 20.5 2.5 9.5zM2.5 9.5h19M9 9.5l3 11 3-11',
   close: 'M6 6l12 12M18 6 6 18',
   // achievements
+  music: 'M9 17.500V6l10-2v11.500M9 17.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 15.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0z',
+  musicOff: 'M9 17.500V6l10-2v11.500M9 17.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM19 15.500a2.500 2.500 0 1 1-5 0 2.500 2.500 0 0 1 5 0zM3.500 3.500l17 17',
   palette: 'M12 20.500a8.500 8.500 0 1 1 8.500-8.500c0 2.500-1.800 3.300-3.600 3.300h-1.700a1.700 1.700 0 0 0-1.200 2.900c.7.800.3 2.300-2 2.300zM8 12.500v.01M9.800 8.500v.01M14.200 8.200v.01M17 11.500v.01',
   chart: 'M4 20h16M6.500 20v-6M12 20V5M17.500 20v-9.500',
   lock: 'M6 11h12v9H6zM8.500 11V8a3.500 3.500 0 0 1 7 0v3',
@@ -1202,6 +1198,7 @@ const tally = n => { const w = Math.floor(n / 100), q = n % 100; return `${w} wa
 const place = w => `sector ${Core.sectorOf(w)}, wave ${w % Core.WAVES + 1}`;
 const miniBoard = code => `<canvas class="mini" data-board="${code}"></canvas>`; // codes contain only a-z, 0-9 and dashes
 function newScene() {
+  Snd.mode('calm');
   battle = picked = drag = banner = evo = null; fx = []; timers = []; ghosts = []; coins = []; cards.length = 0; speed = 1; streak = 0;
   vis.forEach((_, i) => { vis[i] = rest(); }); money = s.energy; seen = { w: -1 };
   document.body.classList.toggle('ch', !!s.ch); layout();
@@ -1217,11 +1214,11 @@ function enterDuel(code, day = 0) {
   const st = Core.readChallenge(code); if (!st) return toast('That challenge link is broken or from another version');
   if (!duel || duel.code !== code) duel = { code, target: st.ch.target, best: -1, day };
   if (!base) { store(); base = s; }
-  st.sound = base.sound; s = st; newScene(); close();
+  st.sound = base.sound; st.music = base.music; s = st; newScene(); close();
 }
 function leaveDuel() {
   if (!base) return close();
-  base.sound = s.sound; s = base; base = duel = null; newScene(); close(); store(); welcome();
+  base.sound = s.sound; base.music = s.music; s = base; base = duel = null; newScene(); close(); store(); welcome();
 }
 function duelOver() {
   if (duel.day) return dailyOver();
@@ -1329,7 +1326,7 @@ function upgrades(bought) {
 }
 function menu() {
   const row = (icon, label, act, note = '') => `<button class="item" ${act}>${glyph(icon)}<b>${label}</b><span>${note}</span></button>`;
-  const sound = row(s.sound ? 'sound' : 'mute', 'Sound', 'data-do="sound"', s.sound ? 'On' : 'Off');
+  const sound = row(s.sound ? 'sound' : 'mute', 'Sound effects', 'data-do="sound"', s.sound ? 'On' : 'Off') + row(musicOn() ? 'music' : 'musicOff', 'Music', 'data-do="music"', musicOn() ? 'On' : 'Off');
   if (s.ch && duel && duel.day) return show(`${bar(`Daily puzzle #${duel.day}`, `You: ${tally(s.ch.waves * 100)}`)}
     <div class="ups">${row('update', 'Start again', `data-daily="${duel.day}"`)}${sound}${row('home', 'Back to my game', 'data-do="leaveDuel"')}</div>`, 'sheet');
   if (s.ch) return show(`${bar('Challenge', `You: ${tally(s.ch.waves * 100)}${s.ch.target ? `. Friend: ${tally(s.ch.target)}` : ''}`)}
@@ -1350,8 +1347,9 @@ const DO = {
   close, legal, dailyIntro, shareDaily, upgrades: () => upgrades(), achievements: () => achievements(), themes, statsPage, difficulty, fuseYes, fuseSwap: () => { const q = fusing; close(); tryDrop({ cell: q.from }, q.to, null, true); }, relax: () => pickMode('relaxed'), guide, choosePerk, perkList, update, challengeIntro, leaveDuel, sendDuel, duelBack: () => duelOver(),
   async check() { const r = await checkUpdate(); if (r === null) toast("Couldn't check. Are you online?"); else if (r) menu(); else toast('You have the latest version'); },
   sound() { s.sound = !s.sound; wake(); store(); menu(); },
+  music() { s.music = !musicOn(); wake(); store(); menu(); },
   wipe() { show('<h2>Start over?</h2><p>This erases your board, shards, upgrades, perks and achievements for good.</p><div class="stack"><button class="primary" data-do="close">Keep my progress</button><button data-do="wipeYes">Erase everything</button></div>'); },
-  wipeYes() { const on = s.sound; battle = picked = drag = banner = evo = null; fx = []; timers = []; ghosts = []; vis.forEach((_, i) => { vis[i] = rest(); }); cards.length = 0; const rev = s.rev; told = null; s = Core.newGame(); s.sound = on; s.rev = rev; paint(s.theme); store(); layout(); close(); },
+  wipeYes() { const on = s.sound, tune = s.music; battle = picked = drag = banner = evo = null; fx = []; timers = []; ghosts = []; vis.forEach((_, i) => { vis[i] = rest(); }); cards.length = 0; const rev = s.rev; told = null; s = Core.newGame(); s.sound = on; s.music = tune; s.rev = rev; paint(s.theme); store(); layout(); close(); },
   async install() {
     if (!installEvt) return toast('Tap Share, then Add to Home Screen');
     installEvt.prompt(); await installEvt.userChoice; installEvt = null; menu();
@@ -1450,7 +1448,7 @@ function welcome() {
   const got = Core.collectAway(s); store(); refresh();
   if (got && $('modal').hidden) show(`<h2>Welcome back</h2><p>Your base gathered ${fmt(got.energy)} energy while you were away. It stores up to ${Core.awayHours(s)} hours' worth.</p><div class="stack"><button class="primary" data-do="close">Continue</button></div>`);
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden) { store(); if (battle && $('modal').hidden) menu(); } else { welcome(); if (Date.now() - checked > 60000) checkUpdate(); } });
+document.addEventListener('visibilitychange', () => { Snd.pause(document.hidden); if (document.hidden) { store(); if (battle && $('modal').hidden) menu(); } else { welcome(); if (Date.now() - checked > 60000) checkUpdate(); } });
 let installEvt;
 const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
